@@ -1,0 +1,169 @@
+import re
+from typing import Any, Dict, List
+
+from coding_agent import run_coding_agent
+from task_agent import run_task_agent
+from review_agent import run_review_agent
+
+MAX_REVIEW_ROUNDS = 3
+
+AI_TASK_KEYWORDS = {
+    "agent",
+    "agents",
+    "langgraph",
+    "langchain",
+    "llm",
+    "workflow",
+    "supervisor",
+    "coding agent",
+    "review agent",
+    "task agent",
+    "tool node",
+    "boiler",
+    "orchestrator",
+    "prompt",
+}
+
+
+def _select_primary_agent(user_input: str) -> str:
+    lowered = user_input.lower()
+    return "coding_agent" if any(keyword in lowered for keyword in AI_TASK_KEYWORDS) else "task_agent"
+
+
+def _latest_message_content(result: Dict[str, Any]) -> str:
+    messages = result.get("messages", [])
+    if not messages:
+        return ""
+    last_message = messages[-1]
+    return getattr(last_message, "content", "") or ""
+
+
+def _extract_field(text: str, field_name: str) -> str:
+    pattern = rf"(?im)^{re.escape(field_name)}\s*:\s*(.+)$"
+    match = re.search(pattern, text)
+    return match.group(1).strip() if match else ""
+
+
+def _extract_verdict(text: str) -> str:
+    return _extract_field(text, "VERDICT").lower()
+
+
+def _extract_files(text: str) -> str:
+    return _extract_field(text, "FILES")
+
+
+def _format_history(history: List[Dict[str, str]]) -> str:
+    lines: List[str] = []
+    for item in history:
+        lines.append(f"Round {item['round']}: {item['verdict']}")
+        if item.get("files"):
+            lines.append(f"  Files: {item['files']}")
+        if item.get("review_summary"):
+            lines.append(f"  Review: {item['review_summary']}")
+    return "\n".join(lines)
+
+
+def run_supervisor(user_input: str, max_rounds: int = MAX_REVIEW_ROUNDS) -> Dict[str, Any]:
+    history: List[Dict[str, str]] = []
+    coding_text = ""
+    review_text = ""
+    revision_task = user_input
+    primary_agent = _select_primary_agent(user_input)
+
+    for round_number in range(1, max_rounds + 1):
+        if primary_agent == "coding_agent":
+            task_result = run_coding_agent(revision_task)
+        else:
+            task_result = run_task_agent(revision_task)
+        coding_text = _latest_message_content(task_result)
+        changed_files = _extract_files(coding_text)
+
+        review_task = (
+            "Review the implementation below and verify it matches the user request.\n\n"
+            f"User request:\n{user_input}\n\n"
+            f"Primary agent: {primary_agent}\n\n"
+            f"Task agent summary:\n{coding_text}\n\n"
+            f"Touched files: {changed_files or 'not specified'}\n\n"
+            "Inspect the relevant files and return the required structured verdict."
+        )
+        review_result = run_review_agent(review_task)
+        review_text = _latest_message_content(review_result)
+        verdict = _extract_verdict(review_text)
+        review_summary = _extract_field(review_text, "SUMMARY")
+
+        history.append(
+            {
+                "round": str(round_number),
+                "verdict": verdict or "unknown",
+                "files": changed_files,
+                "review_summary": review_summary,
+                "agent": primary_agent,
+            }
+        )
+
+        if verdict == "approve":
+            return {
+                "status": "complete",
+                "rounds": round_number,
+                "verdict": verdict,
+                "agent_used": primary_agent,
+                "coding_summary": coding_text,
+                "review_summary": review_text,
+                "history": history,
+            }
+
+        if verdict == "needs_discussion":
+            return {
+                "status": "escalated",
+                "rounds": round_number,
+                "verdict": verdict,
+                "agent_used": primary_agent,
+                "coding_summary": coding_text,
+                "review_summary": review_text,
+                "history": history,
+            }
+
+        revision_task = (
+            f"Original user request:\n{user_input}\n\n"
+            f"Latest task agent summary:\n{coding_text}\n\n"
+            f"Review feedback:\n{review_text}\n\n"
+            "Fix every blocking issue listed by the reviewer, keep the working changes, and return the required structured summary."
+        )
+
+    return {
+        "status": "escalated",
+        "rounds": max_rounds,
+        "verdict": "request_changes",
+        "agent_used": primary_agent,
+        "coding_summary": coding_text,
+        "review_summary": review_text,
+        "history": history,
+    }
+
+
+def format_supervisor_report(report: Dict[str, Any]) -> str:
+    lines = [
+        f"Task status: {report['status']}",
+        f"Primary agent: {report.get('agent_used', 'unknown')}",
+        f"Review outcome: {report.get('verdict', 'unknown')}",
+        f"Number of rounds: {report.get('rounds', 0)}",
+    ]
+    if report.get("coding_summary"):
+        lines.append("Coding summary:")
+        lines.append(report["coding_summary"])
+    if report.get("review_summary"):
+        lines.append("Review summary:")
+        lines.append(report["review_summary"])
+    if report.get("history"):
+        lines.append("History:")
+        lines.append(_format_history(report["history"]))
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    while True:
+        user_input = input("Enter task: ")
+        if user_input.strip().lower() in {"exit", "quit", "stop"}:
+            break
+        report = run_supervisor(user_input)
+        print(format_supervisor_report(report))
