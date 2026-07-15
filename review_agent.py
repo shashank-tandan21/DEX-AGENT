@@ -18,7 +18,8 @@ def build_review_agent():
     llm = ChatOpenAI(
         base_url="http://127.0.0.1:1234/v1",
         api_key="lm_studio",
-        model="qwen2.5-coder-3b-instruct",
+        # model="qwen2.5-coder-3b-instruct",
+        model="google/gemma-3-4b"
     ).bind_tools(review_tools)
 
     tool_node = ToolNode(review_tools)

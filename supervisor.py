@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 from coding_agent import run_coding_agent
 from task_agent import run_task_agent
 from review_agent import run_review_agent
+from app_ui import main,get_project_setup
 
 MAX_REVIEW_ROUNDS = 3
 
@@ -63,11 +64,14 @@ def _format_history(history: List[Dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def run_supervisor(user_input: str, max_rounds: int = MAX_REVIEW_ROUNDS) -> Dict[str, Any]:
+def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MAX_REVIEW_ROUNDS) -> Dict[str, Any]:
     history: List[Dict[str, str]] = []
     coding_text = ""
     review_text = ""
-    revision_task = user_input
+    revision_task = (
+        f"Project setup context:\n{lang_require or 'not provided'}\n\n"
+        f"User request:\n{user_input}"
+    )
     primary_agent = _select_primary_agent(user_input)
 
     for round_number in range(1, max_rounds + 1):
@@ -80,6 +84,7 @@ def run_supervisor(user_input: str, max_rounds: int = MAX_REVIEW_ROUNDS) -> Dict
 
         review_task = (
             "Review the implementation below and verify it matches the user request.\n\n"
+            f"Project setup context:\n{lang_require or 'not provided'}\n\n"
             f"User request:\n{user_input}\n\n"
             f"Primary agent: {primary_agent}\n\n"
             f"Task agent summary:\n{coding_text}\n\n"
@@ -124,6 +129,7 @@ def run_supervisor(user_input: str, max_rounds: int = MAX_REVIEW_ROUNDS) -> Dict
             }
 
         revision_task = (
+            f"Project setup context:\n{lang_require or 'not provided'}\n\n"
             f"Original user request:\n{user_input}\n\n"
             f"Latest task agent summary:\n{coding_text}\n\n"
             f"Review feedback:\n{review_text}\n\n"
@@ -161,9 +167,13 @@ def format_supervisor_report(report: Dict[str, Any]) -> str:
 
 
 if __name__ == "__main__":
+    main()
+    ecosystem, framework, language = get_project_setup()
+    project_setup_context = f"Ecosystem: {ecosystem}, Framework: {framework}, Language: {language}"
+
     while True:
         user_input = input("Enter task: ")
         if user_input.strip().lower() in {"exit", "quit", "stop"}:
             break
-        report = run_supervisor(user_input)
+        report = run_supervisor(user_input, project_setup_context)
         print(format_supervisor_report(report))
