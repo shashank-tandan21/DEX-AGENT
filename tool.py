@@ -1,13 +1,12 @@
-# from langchain.tools import tools ## custom tool (we have to use this)
-# Removed circular import of model from agent to avoid circular dependency
-from datetime import datetime 
+from datetime import datetime
 from langchain.tools import tool
-import subprocess ,shlex
+from pathlib import Path
+import shlex
+import subprocess
+
 from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_community.agent_toolkits import FileManagementToolkit
 from langchain_experimental.tools.python.tool import PythonREPLTool
-from langchain_community.tools import ShellTool
-from pathlib import Path 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
@@ -26,15 +25,14 @@ ALLOWED_COMMANDS = {
     "python",
     "pip",
     "git",
-    "dir",      # Windows
-    "ls",       # Linux/macOS
+    "dir",
+    "ls",
     "pwd",
     "echo",
-    "type",     # Windows
-    "cat",      # Linux/macOS
+    "type",
+    "cat",
 }
 
-# Dangerous commands or patterns
 BLOCKED_PATTERNS = [
     "rm",
     "del",
@@ -56,16 +54,14 @@ def get_current_time() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S %Z")
 
 @tool
-def safe_shell_cmd(command:str)-> str:
+def safe_shell_cmd(command: str) -> str:
     """Execute only approved shell commands."""
     command = command.strip().lower()
 
-    # Block dangerous patterns
     for pattern in BLOCKED_PATTERNS:
         if pattern in command:
             return f"Blocked: '{pattern}' is not allowed."
 
-    # Parse command
     try:
         parts = shlex.split(command)
     except Exception:
@@ -76,7 +72,6 @@ def safe_shell_cmd(command:str)-> str:
 
     executable = parts[0]
 
-    # Allow only approved commands
     if executable not in ALLOWED_COMMANDS:
         return f"'{executable}' is not an approved command."
 
@@ -91,9 +86,8 @@ def safe_shell_cmd(command:str)-> str:
 
 
 search_tools = DuckDuckGoSearchRun()
-python_Tools =PythonREPLTool()
+python_Tools = PythonREPLTool()
 toolkit = FileManagementToolkit(root_dir=str(PROJECT_ROOT))
-# shell_tools = ShellTool() this use can should be used carefully Precaution using this before study about this 
 
 tools = [
     *toolkit.get_tools(),
@@ -131,5 +125,4 @@ review_tool_names = [
 
 coding_tools = [tools_by_name[name] for name in coding_tool_names if name in tools_by_name]
 review_tools = [tools_by_name[name] for name in review_tool_names if name in tools_by_name]
-supervisor_tools = []
 

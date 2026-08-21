@@ -1,12 +1,15 @@
 import re
+from hashlib import sha256
+from pathlib import Path
 from typing import Any, Dict, List
 
 from coding_agent import run_coding_agent
 from task_agent import run_task_agent
 from review_agent import run_review_agent
-from app_ui import main,get_project_setup
 
 MAX_REVIEW_ROUNDS = 3
+PROJECT_ROOT = Path(__file__).resolve().parent
+VALID_VERDICTS = {"approve", "request_changes", "needs_discussion"}
 
 AI_TASK_KEYWORDS = {
     "agent",
@@ -46,11 +49,57 @@ def _extract_field(text: str, field_name: str) -> str:
 
 
 def _extract_verdict(text: str) -> str:
-    return _extract_field(text, "VERDICT").lower()
+    verdict = _extract_field(text, "VERDICT").lower()
+    return verdict if verdict in VALID_VERDICTS else ""
 
 
 def _extract_files(text: str) -> str:
     return _extract_field(text, "FILES")
+
+
+def _parse_review_response(text: str) -> tuple[str, str]:
+    verdict = _extract_verdict(text)
+    summary = _extract_field(text, "SUMMARY")
+    if not verdict:
+        return "", "VERDICT must be approve, request_changes, or needs_discussion."
+    if not summary:
+        return "", "SUMMARY must contain a non-empty sentence."
+    if not re.search(r"(?im)^ISSUES\s*:\s*(?:none|(?:\r?\n\s*-\s*.+))", text):
+        return "", "ISSUES section is missing or empty."
+    return verdict, ""
+
+
+def _project_snapshot() -> Dict[str, str]:
+    snapshot: Dict[str, str] = {}
+    for path in PROJECT_ROOT.rglob("*"):
+        if not path.is_file() or ".venv" in path.parts or "__pycache__" in path.parts:
+            continue
+        snapshot[str(path.relative_to(PROJECT_ROOT))] = sha256(path.read_bytes()).hexdigest()
+    return snapshot
+
+
+def _verify_coding_result(files_text: str, before: Dict[str, str]) -> str:
+    if not files_text:
+        return "The coding agent did not report any changed files."
+
+    issues: List[str] = []
+    for raw_path in files_text.split(","):
+        relative_path = raw_path.strip()
+        if not relative_path:
+            continue
+        path = (PROJECT_ROOT / relative_path).resolve()
+        if not path.is_relative_to(PROJECT_ROOT):
+            issues.append(f"Reported path is outside the project: {relative_path}")
+            continue
+        if not path.is_file():
+            issues.append(f"Reported file does not exist: {relative_path}")
+            continue
+        key = str(path.relative_to(PROJECT_ROOT))
+        current_hash = sha256(path.read_bytes()).hexdigest()
+        if before.get(key) == current_hash:
+            issues.append(f"Reported file was not changed: {relative_path}")
+
+    return " ".join(issues)
 
 
 def _format_history(history: List[Dict[str, str]]) -> str:
@@ -75,12 +124,14 @@ def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MA
     primary_agent = _select_primary_agent(user_input)
 
     for round_number in range(1, max_rounds + 1):
+        before_snapshot = _project_snapshot()
         if primary_agent == "coding_agent":
             task_result = run_coding_agent(revision_task)
         else:
             task_result = run_task_agent(revision_task)
         coding_text = _latest_message_content(task_result)
         changed_files = _extract_files(coding_text)
+        verification_issue = _verify_coding_result(changed_files, before_snapshot)
 
         review_task = (
             "Review the implementation below and verify it matches the user request.\n\n"
@@ -89,11 +140,25 @@ def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MA
             f"Primary agent: {primary_agent}\n\n"
             f"Task agent summary:\n{coding_text}\n\n"
             f"Touched files: {changed_files or 'not specified'}\n\n"
+            f"Supervisor verification: {verification_issue or 'reported files exist and changed'}\n\n"
             "Inspect the relevant files and return the required structured verdict."
         )
         review_result = run_review_agent(review_task)
         review_text = _latest_message_content(review_result)
-        verdict = _extract_verdict(review_text)
+        verdict, parsing_issue = _parse_review_response(review_text)
+        if parsing_issue:
+            verdict = "request_changes"
+            review_text = (
+                "VERDICT: request_changes\n"
+                "SUMMARY: Reviewer response could not be parsed.\n"
+                f"ISSUES:\n- {parsing_issue}"
+            )
+        if verdict == "approve" and verification_issue:
+            verdict = "request_changes"
+            review_text = (
+                f"VERDICT: request_changes\nSUMMARY: {verification_issue}\n"
+                f"ISSUES:\n- {verification_issue}"
+            )
         review_summary = _extract_field(review_text, "SUMMARY")
 
         history.append(
@@ -164,16 +229,3 @@ def format_supervisor_report(report: Dict[str, Any]) -> str:
         lines.append("History:")
         lines.append(_format_history(report["history"]))
     return "\n".join(lines)
-
-
-if __name__ == "__main__":
-    main()
-    ecosystem, framework, language = get_project_setup()
-    project_setup_context = f"Ecosystem: {ecosystem}, Framework: {framework}, Language: {language}"
-
-    while True:
-        user_input = input("Enter task: ")
-        if user_input.strip().lower() in {"exit", "quit", "stop"}:
-            break
-        report = run_supervisor(user_input, project_setup_context)
-        print(format_supervisor_report(report))

@@ -18,6 +18,9 @@ Rules:
 - If the implementation is acceptable, approve it.
 - If a blocking problem exists, request changes.
 - If the task is ambiguous, mark it as needs_discussion.
+- Always inspect the files yourself before deciding. Never trust the coding agent's summary.
+- Do not return tool calls, Python snippets, markdown fences, or commentary as the final response.
+- After using tools, return only the exact four-line review structure below.
 
 Return your review in this exact structure:
 VERDICT: approve | request_changes | needs_discussion

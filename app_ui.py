@@ -7,22 +7,16 @@ def clear_screen():
 
 def main():
     clear_screen()
-    
-    # INV = "\033[7m"   # Invert colors 
     RST = "\033[0m"    # Reset colors
 
     raw_text = pyfiglet.figlet_format("DEX-JUNIOR", font="ansi_shadow", width=150)
     print("\n")
     raw_text2 = pyfiglet.figlet_format("AI_AGENT", font="ansi_shadow", width=80)
     
-    # Apply the invert to the solid block structure
     solid_banner = f"{raw_text}{raw_text2}{RST}"
-    
     print(solid_banner)
-import questionary
 
 def get_project_setup():
-    # 1. First, select the high-level Tech Ecosystem/Category
     ecosystem = questionary.select(
         "Select your main tech ecosystem:",
         choices=[
@@ -34,11 +28,9 @@ def get_project_setup():
         ]
     ).ask()
     
-    # Initialize variables
     framework = "None"
     language = "None"
 
-    # 2. Handle selections dynamically based on the chosen ecosystem
     if ecosystem == "Python Ecosystem":
         language = "Python"
         framework = questionary.select(
@@ -61,7 +53,6 @@ def get_project_setup():
             "Select a frontend framework:",
             choices=["React", "Vue", "Angular", "Svelte", "Solid", "Vanilla"]
         ).ask()
-        # Angular strictly uses TypeScript
         choices = ["TypeScript"] if framework == "Angular" else ["TypeScript", "JavaScript"]
         language = questionary.select(f"Select language for {framework}:", choices=choices).ask()
 
@@ -84,7 +75,6 @@ def get_project_setup():
 
     return ecosystem, framework, language
 
-# Execution
 if __name__ == "__main__":
     main()
     eco, fw, lang = get_project_setup()
