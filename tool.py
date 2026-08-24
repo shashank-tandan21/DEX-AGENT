@@ -56,10 +56,11 @@ def get_current_time() -> str:
 @tool
 def safe_shell_cmd(command: str) -> str:
     """Execute only approved shell commands."""
-    command = command.strip().lower()
+    command = command.strip()
+    normalized_command = command.lower()
 
     for pattern in BLOCKED_PATTERNS:
-        if pattern in command:
+        if pattern in normalized_command:
             return f"Blocked: '{pattern}' is not allowed."
 
     try:
@@ -70,19 +71,24 @@ def safe_shell_cmd(command: str) -> str:
     if not parts:
         return "Empty command."
 
-    executable = parts[0]
+    executable = parts[0].lower()
 
     if executable not in ALLOWED_COMMANDS:
         return f"'{executable}' is not an approved command."
 
-    result = subprocess.run(
-        parts,
-        capture_output=True,
-        text=True,
-        shell=False
-    )
+    try:
+        result = subprocess.run(
+            parts,
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return "Command timed out after 30 seconds."
 
-    return result.stdout if result.stdout else result.stderr
+    output = result.stdout if result.stdout else result.stderr
+    return f"Exit code: {result.returncode}\n{output}".strip()
 
 
 search_tools = DuckDuckGoSearchRun()

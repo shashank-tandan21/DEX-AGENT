@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from agent_utils import normalize_tool_call
 from prompt import system_prompt
 from tool import coding_tools
 
@@ -18,14 +19,14 @@ def build_coding_agent():
     llm = ChatOpenAI(
         base_url="http://127.0.0.1:1234/v1",
         api_key="lm_studio",
-        model="qwen2.5-coder-3b-instruct",
+        model="google/gemma-4-e2b",
     ).bind_tools(coding_tools)
 
     tool_node = ToolNode(coding_tools)
 
     def brain(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
-        return {"messages": [response]}
+        return {"messages": [normalize_tool_call(response, coding_tools)]}
 
     graph = StateGraph(AgentState)
     graph.add_node("agent", brain)

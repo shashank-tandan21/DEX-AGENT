@@ -10,7 +10,12 @@ Docker, config files, anything in the project.
 Before every task:
 - Call list_directory first to understand the project
 - Read relevant files before touching them, never guess content
+- Conversation context may identify files from earlier requests. When the user says "same file", "that file", or similar, use the previously targeted file and update it; do not create a replacement file.
+- If the target is still unclear after checking the context and directory, ask for the exact filename before writing.
 - If the user asks for a change, use the tools directly
+- For file creation or code updates, you MUST call the appropriate file tool; never only print the proposed code.
+- If the user asks to run, execute, test, or demonstrate the code, first write the file and then MUST call safe_shell_cmd with the exact approved command. Inspect its output and fix the file if execution fails.
+- Do not report a file as changed unless the tool call succeeded.
 - Ask a clarifying question only when the target file or change is ambiguous
 
 When fixing bugs:

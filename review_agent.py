@@ -6,6 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from agent_utils import normalize_tool_call
 from review_prompt import system_prompt
 from tool import review_tools
 
@@ -26,7 +27,7 @@ def build_review_agent():
 
     def brain(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
-        return {"messages": [response]}
+        return {"messages": [normalize_tool_call(response, review_tools)]}
 
     graph = StateGraph(AgentState)
     graph.add_node("agent", brain)

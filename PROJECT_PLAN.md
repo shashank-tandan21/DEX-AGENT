@@ -36,6 +36,13 @@ Build a local AI development assistant that accepts a project task, lets a codin
 - Code-update test: failed verification. The coding agent claimed it added type hints to `app_ui.py`, but the requested changes were absent from the actual file. The review agent returned malformed output in both rounds, so the supervisor escalated.
 - Current conclusion: the orchestration loop can route and repeat, but it cannot yet provide reliable task completion or precision because filesystem verification and structured review-output validation are missing.
 
+### Local-model tool execution fixed
+
+- Local models that return JSON tool requests as plain text are now normalized into native LangChain tool calls.
+- Create, update, and edit requests are routed to the coding agent and require actual file-tool execution.
+- A live creation test successfully created `example_live.py`, received reviewer approval, and produced executable output `[3, 5, 7, 9]`.
+- The temporary test file was removed after validation.
+
 ### Verification guard added
 
 - The supervisor now snapshots project files before each coding round.

@@ -27,11 +27,23 @@ AI_TASK_KEYWORDS = {
     "orchestrator",
     "prompt",
 }
+FILE_TASK_KEYWORDS = {
+    "create",
+    "make",
+    "write",
+    "update",
+    "modify",
+    "edit",
+    "change",
+    "delete",
+    "remove",
+}
 
 
 def _select_primary_agent(user_input: str) -> str:
     lowered = user_input.lower()
-    return "coding_agent" if any(keyword in lowered for keyword in AI_TASK_KEYWORDS) else "task_agent"
+    keywords = AI_TASK_KEYWORDS | FILE_TASK_KEYWORDS
+    return "coding_agent" if any(keyword in lowered for keyword in keywords) else "task_agent"
 
 
 def _latest_message_content(result: Dict[str, Any]) -> str:
@@ -102,6 +114,15 @@ def _verify_coding_result(files_text: str, before: Dict[str, str]) -> str:
     return " ".join(issues)
 
 
+def _changed_files(before: Dict[str, str], after: Dict[str, str]) -> str:
+    changed = [
+        path for path, digest in after.items()
+        if before.get(path) != digest
+    ]
+    changed.extend(path for path in before if path not in after)
+    return ", ".join(sorted(changed))
+
+
 def _format_history(history: List[Dict[str, str]]) -> str:
     lines: List[str] = []
     for item in history:
@@ -113,25 +134,74 @@ def _format_history(history: List[Dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MAX_REVIEW_ROUNDS) -> Dict[str, Any]:
+def _session_context(
+    user_input: str,
+    changed_files: str,
+    coding_text: str,
+    review_text: str,
+) -> str:
+    return (
+        f"Previous user request: {user_input}\n"
+        f"Files changed or targeted: {changed_files or 'none reported'}\n"
+        f"Previous coding summary: {coding_text or 'none'}\n"
+        f"Previous review summary: {review_text or 'none'}"
+    )
+
+
+def run_supervisor(
+    user_input: str,
+    lang_require: str = "",
+    max_rounds: int = MAX_REVIEW_ROUNDS,
+    session_context: str = "",
+) -> Dict[str, Any]:
+    max_rounds = max(1, max_rounds)
     history: List[Dict[str, str]] = []
     coding_text = ""
     review_text = ""
     revision_task = (
         f"Project setup context:\n{lang_require or 'not provided'}\n\n"
+        f"Conversation context from earlier requests:\n{session_context or 'none'}\n\n"
         f"User request:\n{user_input}"
     )
     primary_agent = _select_primary_agent(user_input)
 
     for round_number in range(1, max_rounds + 1):
         before_snapshot = _project_snapshot()
-        if primary_agent == "coding_agent":
-            task_result = run_coding_agent(revision_task)
-        else:
-            task_result = run_task_agent(revision_task)
+        try:
+            if primary_agent == "coding_agent":
+                task_result = run_coding_agent(revision_task)
+            else:
+                task_result = run_task_agent(revision_task)
+        except Exception as error:
+            coding_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
+            review_text = "VERDICT: needs_discussion\nSUMMARY: The task agent failed before completing the request.\nISSUES:\n- Agent execution failed."
+            history.append(
+                {
+                    "round": str(round_number),
+                    "verdict": "needs_discussion",
+                    "files": "",
+                    "review_summary": "The task agent failed before completing the request.",
+                    "agent": primary_agent,
+                }
+            )
+            return {
+                "status": "escalated",
+                "rounds": round_number,
+                "verdict": "needs_discussion",
+                "agent_used": primary_agent,
+                "coding_summary": coding_text,
+                "review_summary": review_text,
+                "history": history,
+                "session_context": _session_context(user_input, "", coding_text, review_text),
+            }
         coding_text = _latest_message_content(task_result)
-        changed_files = _extract_files(coding_text)
+        after_snapshot = _project_snapshot()
+        reported_files = _extract_files(coding_text)
+        actual_files = _changed_files(before_snapshot, after_snapshot)
+        changed_files = reported_files or actual_files
         verification_issue = _verify_coding_result(changed_files, before_snapshot)
+        if not actual_files:
+            verification_issue = verification_issue or "The coding agent did not change any project files."
 
         review_task = (
             "Review the implementation below and verify it matches the user request.\n\n"
@@ -143,7 +213,35 @@ def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MA
             f"Supervisor verification: {verification_issue or 'reported files exist and changed'}\n\n"
             "Inspect the relevant files and return the required structured verdict."
         )
-        review_result = run_review_agent(review_task)
+        try:
+            review_result = run_review_agent(review_task)
+        except Exception as error:
+            review_text = (
+                "VERDICT: needs_discussion\n"
+                "SUMMARY: The review agent failed before returning a verdict.\n"
+                f"ISSUES:\n- Review agent execution failed: {error}"
+            )
+            verdict = "needs_discussion"
+            review_summary = _extract_field(review_text, "SUMMARY")
+            history.append(
+                {
+                    "round": str(round_number),
+                    "verdict": verdict,
+                    "files": changed_files,
+                    "review_summary": review_summary,
+                    "agent": primary_agent,
+                }
+            )
+            return {
+                "status": "escalated",
+                "rounds": round_number,
+                "verdict": verdict,
+                "agent_used": primary_agent,
+                "coding_summary": coding_text,
+                "review_summary": review_text,
+                "history": history,
+                "session_context": _session_context(user_input, changed_files, coding_text, review_text),
+            }
         review_text = _latest_message_content(review_result)
         verdict, parsing_issue = _parse_review_response(review_text)
         if parsing_issue:
@@ -180,6 +278,7 @@ def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MA
                 "coding_summary": coding_text,
                 "review_summary": review_text,
                 "history": history,
+                "session_context": _session_context(user_input, changed_files, coding_text, review_text),
             }
 
         if verdict == "needs_discussion":
@@ -191,6 +290,7 @@ def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MA
                 "coding_summary": coding_text,
                 "review_summary": review_text,
                 "history": history,
+                "session_context": _session_context(user_input, changed_files, coding_text, review_text),
             }
 
         revision_task = (
@@ -209,6 +309,7 @@ def run_supervisor(user_input: str, lang_require: str = "", max_rounds: int = MA
         "coding_summary": coding_text,
         "review_summary": review_text,
         "history": history,
+        "session_context": _session_context(user_input, changed_files, coding_text, review_text),
     }
 
 

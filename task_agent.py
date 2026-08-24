@@ -1,11 +1,12 @@
 from typing import Annotated, List, TypedDict
 
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
+from agent_utils import normalize_tool_call
 from tool import coding_tools
 
 
@@ -17,14 +18,14 @@ def build_task_agent():
     llm = ChatOpenAI(
         base_url="http://127.0.0.1:1234/v1",
         api_key="lm_studio",
-        model="google/gemma-3-4b",
+        model="google/gemma-4-e2b",
     ).bind_tools(coding_tools)
 
     tool_node = ToolNode(coding_tools)
 
     def general_agent(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
-        return {"messages": [response]}
+        return {"messages": [normalize_tool_call(response, coding_tools)]}
 
     graph = StateGraph(AgentState)
     graph.add_node("general_ag", general_agent)
@@ -42,11 +43,17 @@ def run_task_agent(user_input: str):
     return task_agent.invoke(
         {
             "messages": [
+                SystemMessage(
+                    content=(
+                        "You are an execution agent working inside the project folder. "
+                        "For any request to create, write, update, modify, edit, or delete a file, "
+                        "you MUST use the appropriate file tool. Do not merely print code or claim that "
+                        "a file was changed. Read relevant files first, perform the requested action, "
+                        "then return STATUS, FILES, and SUMMARY only."
+                    )
+                ),
                 HumanMessage(
                     content=(
-                        "You are a general task agent. Handle everyday project tasks such as creating files, "
-                        "writing content, reading files, and other repository work unless the task is clearly "
-                        "a deeper coding change.\n\n"
                         f"User request: {user_input}"
                     )
                 )
