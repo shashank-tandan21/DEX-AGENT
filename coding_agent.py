@@ -40,8 +40,9 @@ def build_coding_agent():
 coding_agent = build_coding_agent()
 
 
-def run_coding_agent(user_input: str):
-    return coding_agent.invoke({"messages": [system_prompt, HumanMessage(content=user_input)]})
+def run_coding_agent(user_input: str, system_message: BaseMessage | None = None):
+    active_system_message = system_message or system_prompt
+    return coding_agent.invoke({"messages": [active_system_message, HumanMessage(content=user_input)]})
 
 
 if __name__ == "__main__":

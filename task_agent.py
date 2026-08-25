@@ -39,19 +39,20 @@ def build_task_agent():
 task_agent = build_task_agent()
 
 
-def run_task_agent(user_input: str):
+def run_task_agent(user_input: str, system_message: BaseMessage | None = None):
+    active_system_message = system_message or SystemMessage(
+        content=(
+            "You are an execution agent working inside the project folder. "
+            "For any request to create, write, update, modify, edit, or delete a file, "
+            "you MUST use the appropriate file tool. Do not merely print code or claim that "
+            "a file was changed. Read relevant files first, perform the requested action, "
+            "then return STATUS, FILES, and SUMMARY only."
+        )
+    )
     return task_agent.invoke(
         {
             "messages": [
-                SystemMessage(
-                    content=(
-                        "You are an execution agent working inside the project folder. "
-                        "For any request to create, write, update, modify, edit, or delete a file, "
-                        "you MUST use the appropriate file tool. Do not merely print code or claim that "
-                        "a file was changed. Read relevant files first, perform the requested action, "
-                        "then return STATUS, FILES, and SUMMARY only."
-                    )
-                ),
+                active_system_message,
                 HumanMessage(
                     content=(
                         f"User request: {user_input}"

@@ -6,6 +6,7 @@ from typing import Any, Dict, List
 from coding_agent import run_coding_agent
 from task_agent import run_task_agent
 from review_agent import run_review_agent
+from super_prompt import system_prompt as supervisor_system_prompt
 
 MAX_REVIEW_ROUNDS = 3
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -169,9 +170,9 @@ def run_supervisor(
         before_snapshot = _project_snapshot()
         try:
             if primary_agent == "coding_agent":
-                task_result = run_coding_agent(revision_task)
+                task_result = run_coding_agent(revision_task, system_message=supervisor_system_prompt)
             else:
-                task_result = run_task_agent(revision_task)
+                task_result = run_task_agent(revision_task, system_message=supervisor_system_prompt)
         except Exception as error:
             coding_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
             review_text = "VERDICT: needs_discussion\nSUMMARY: The task agent failed before completing the request.\nISSUES:\n- Agent execution failed."
