@@ -1,3 +1,4 @@
+import logging
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -6,28 +7,13 @@ from typing import Any, Dict, List
 from coding_agent import run_coding_agent
 from task_agent import run_task_agent
 from review_agent import run_review_agent
-from super_prompt import system_prompt as supervisor_system_prompt
 
 MAX_REVIEW_ROUNDS = 3
 PROJECT_ROOT = Path(__file__).resolve().parent
 VALID_VERDICTS = {"approve", "request_changes", "needs_discussion"}
+ESCALATION_POLICY = "log_and_stop"
+logger = logging.getLogger(__name__)
 
-AI_TASK_KEYWORDS = {
-    "agent",
-    "agents",
-    "langgraph",
-    "langchain",
-    "llm",
-    "workflow",
-    "supervisor",
-    "coding agent",
-    "review agent",
-    "task agent",
-    "tool node",
-    "boiler",
-    "orchestrator",
-    "prompt",
-}
 FILE_TASK_KEYWORDS = {
     "create",
     "make",
@@ -43,8 +29,7 @@ FILE_TASK_KEYWORDS = {
 
 def _select_primary_agent(user_input: str) -> str:
     lowered = user_input.lower()
-    keywords = AI_TASK_KEYWORDS | FILE_TASK_KEYWORDS
-    return "coding_agent" if any(keyword in lowered for keyword in keywords) else "task_agent"
+    return "coding_agent" if any(keyword in lowered for keyword in FILE_TASK_KEYWORDS) else "task_agent"
 
 
 def _latest_message_content(result: Dict[str, Any]) -> str:
@@ -111,8 +96,23 @@ def _verify_coding_result(files_text: str, before: Dict[str, str]) -> str:
         current_hash = sha256(path.read_bytes()).hexdigest()
         if before.get(key) == current_hash:
             issues.append(f"Reported file was not changed: {relative_path}")
+            continue
+        if path.suffix.lower() == ".py":
+            try:
+                compile(path.read_text(encoding="utf-8"), str(path), "exec")
+            except (OSError, SyntaxError, UnicodeError) as error:
+                issues.append(f"Python verification failed for {relative_path}: {error}")
 
     return " ".join(issues)
+
+
+def _log_escalation(round_number: int, reason: str) -> None:
+    logger.warning(
+        "Supervisor escalation at round %s; policy=%s; reason=%s",
+        round_number,
+        ESCALATION_POLICY,
+        reason,
+    )
 
 
 def _changed_files(before: Dict[str, str], after: Dict[str, str]) -> str:
@@ -149,6 +149,30 @@ def _session_context(
     )
 
 
+def _direct_task_report(
+    user_input: str,
+    task_text: str,
+) -> Dict[str, Any]:
+    return {
+        "status": "complete",
+        "rounds": 1,
+        "verdict": "not_applicable",
+        "agent_used": "task_agent",
+        "coding_summary": task_text,
+        "review_summary": "Review skipped because this request does not change project files.",
+        "history": [
+            {
+                "round": "1",
+                "verdict": "not_applicable",
+                "files": "",
+                "review_summary": "No file changes requested.",
+                "agent": "task_agent",
+            }
+        ],
+        "session_context": _session_context(user_input, "", task_text, "not applicable"),
+    }
+
+
 def run_supervisor(
     user_input: str,
     lang_require: str = "",
@@ -166,13 +190,34 @@ def run_supervisor(
     )
     primary_agent = _select_primary_agent(user_input)
 
+    if primary_agent == "task_agent":
+        try:
+            task_result = run_task_agent(revision_task)
+        except Exception as error:
+            task_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
+            _log_escalation(1, "task agent failure")
+            return {
+                "status": "escalated",
+                "rounds": 1,
+                "verdict": "needs_discussion",
+                "agent_used": "task_agent",
+                "coding_summary": task_text,
+                "review_summary": "The task agent failed before completing the request.",
+                "history": [],
+                "session_context": _session_context(user_input, "", task_text, "agent failure"),
+            }
+        return _direct_task_report(
+            user_input,
+            _latest_message_content(task_result),
+        )
+
     for round_number in range(1, max_rounds + 1):
         before_snapshot = _project_snapshot()
         try:
             if primary_agent == "coding_agent":
-                task_result = run_coding_agent(revision_task, system_message=supervisor_system_prompt)
+                task_result = run_coding_agent(revision_task)
             else:
-                task_result = run_task_agent(revision_task, system_message=supervisor_system_prompt)
+                task_result = run_task_agent(revision_task)
         except Exception as error:
             coding_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
             review_text = "VERDICT: needs_discussion\nSUMMARY: The task agent failed before completing the request.\nISSUES:\n- Agent execution failed."
@@ -185,6 +230,7 @@ def run_supervisor(
                     "agent": primary_agent,
                 }
             )
+            _log_escalation(round_number, "primary agent failure")
             return {
                 "status": "escalated",
                 "rounds": round_number,
@@ -203,6 +249,30 @@ def run_supervisor(
         verification_issue = _verify_coding_result(changed_files, before_snapshot)
         if not actual_files:
             verification_issue = verification_issue or "The coding agent did not change any project files."
+
+        if verification_issue:
+            review_text = (
+                "VERDICT: request_changes\n"
+                f"SUMMARY: {verification_issue}\n"
+                f"ISSUES:\n- {verification_issue}"
+            )
+            history.append(
+                {
+                    "round": str(round_number),
+                    "verdict": "request_changes",
+                    "files": changed_files,
+                    "review_summary": verification_issue,
+                    "agent": primary_agent,
+                }
+            )
+            revision_task = (
+                f"Project setup context:\n{lang_require or 'not provided'}\n\n"
+                f"Original user request:\n{user_input}\n\n"
+                f"Latest task agent summary:\n{coding_text}\n\n"
+                f"Mechanical verification failures:\n{verification_issue}\n\n"
+                "Fix every mechanical verification failure before returning the required structured summary."
+            )
+            continue
 
         review_task = (
             "Review the implementation below and verify it matches the user request.\n\n"
@@ -252,12 +322,6 @@ def run_supervisor(
                 "SUMMARY: Reviewer response could not be parsed.\n"
                 f"ISSUES:\n- {parsing_issue}"
             )
-        if verdict == "approve" and verification_issue:
-            verdict = "request_changes"
-            review_text = (
-                f"VERDICT: request_changes\nSUMMARY: {verification_issue}\n"
-                f"ISSUES:\n- {verification_issue}"
-            )
         review_summary = _extract_field(review_text, "SUMMARY")
 
         history.append(
@@ -283,6 +347,7 @@ def run_supervisor(
             }
 
         if verdict == "needs_discussion":
+            _log_escalation(round_number, "review requested discussion")
             return {
                 "status": "escalated",
                 "rounds": round_number,
@@ -302,6 +367,7 @@ def run_supervisor(
             "Fix every blocking issue listed by the reviewer, keep the working changes, and return the required structured summary."
         )
 
+    _log_escalation(max_rounds, "maximum review rounds reached")
     return {
         "status": "escalated",
         "rounds": max_rounds,
