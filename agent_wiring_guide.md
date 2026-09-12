@@ -25,7 +25,6 @@ tools = [
     get_current_time,
     safe_shell_cmd,
     search_tools,
-    python_Tools,
     validator_tool,
 ]
 ```
@@ -37,7 +36,7 @@ coding_tools = [tools_by_name[name] for name in coding_tool_names if name in too
 review_tools = [tools_by_name[name] for name in review_tool_names if name in tools_by_name]
 ```
 
-That is the most important design choice. The coding agent can edit and run commands. The review agent is more restricted and mostly reads files.
+That is the most important design choice. The coding agent can edit files and run project-scoped validation commands. The review agent is more restricted and only reads files and validates paths.
 
 ## Coding agent
 

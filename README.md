@@ -66,30 +66,41 @@ This makes it more robust than a plain agent-to-agent loop, but it is still best
 The shared tools in [tool.py](tool.py) include:
 
 - file read/write/list/search actions
-- shell execution with a restricted allowlist
+- project-scoped read and validation commands
 - current time helper
 - DuckDuckGo search
-- Python REPL access
 - path validation for project-root safety
 
 The coding and review agents receive different subsets of tools:
 
-- coding tools: file editing, tool access, shell command execution, search, Python execution
+- coding tools: file editing, project-scoped validation commands, and search
 - review tools: mainly read-only inspection and validation tools
 
 This separation is intentional and is documented in [agent_wiring_guide.md](agent_wiring_guide.md).
 
 ## Local model setup
 
-This project expects a local OpenAI-compatible API endpoint, which is configured in the agent code to point at:
+This project expects a local OpenAI-compatible API endpoint. Configure it with environment variables before starting the application. Copy [.env.example](.env.example) as a reference and set the variables in PowerShell or your process manager:
 
-- http://127.0.0.1:1234/v1
-- API key: lm_studio
-- model names such as:
-  - google/gemma-4-e2b
-  - google/gemma-3-4b
+```powershell
+$env:DEX_MODEL_BASE_URL = "http://127.0.0.1:1234/v1"
+$env:DEX_MODEL_API_KEY = "lm_studio"
+$env:DEX_CODING_MODEL = "google/gemma-4-e2b"
+$env:DEX_TASK_MODEL = "google/gemma-4-e2b"
+$env:DEX_REVIEW_MODEL = "google/gemma-3-4b"
+```
 
-The application currently assumes a local server such as LM Studio is running before the agent calls are made.
+The supported settings are:
+
+- `DEX_MODEL_BASE_URL`
+- `DEX_MODEL_API_KEY`
+- `DEX_CODING_MODEL`
+- `DEX_TASK_MODEL`
+- `DEX_REVIEW_MODEL`
+- `DEX_MODEL_TIMEOUT`
+- `DEX_MODEL_MAX_RETRIES`
+
+The defaults preserve the existing LM Studio setup. The application still requires a compatible local server to be running before agent calls are made.
 
 ## Future extension / wrapper vision
 

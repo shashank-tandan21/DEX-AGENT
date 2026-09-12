@@ -7,6 +7,7 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent_utils import normalize_tool_call
+from config import load_settings
 from prompt import system_prompt
 from tool import coding_tools
 
@@ -16,10 +17,13 @@ class AgentState(TypedDict):
 
 
 def build_coding_agent():
+    settings = load_settings()
     llm = ChatOpenAI(
-        base_url="http://127.0.0.1:1234/v1",
-        api_key="lm_studio",
-        model="google/gemma-4-e2b",
+        base_url=settings.base_url,
+        api_key=settings.api_key,
+        model=settings.coding_model,
+        timeout=settings.request_timeout,
+        max_retries=settings.max_retries,
     ).bind_tools(coding_tools)
 
     tool_node = ToolNode(coding_tools)

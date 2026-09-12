@@ -7,6 +7,7 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent_utils import normalize_tool_call
+from config import load_settings
 from review_prompt import system_prompt
 from tool import review_tools
 
@@ -16,11 +17,13 @@ class AgentState(TypedDict):
 
 
 def build_review_agent():
+    settings = load_settings()
     llm = ChatOpenAI(
-        base_url="http://127.0.0.1:1234/v1",
-        api_key="lm_studio",
-        # model="qwen2.5-coder-3b-instruct",
-        model="google/gemma-3-4b"
+        base_url=settings.base_url,
+        api_key=settings.api_key,
+        model=settings.review_model,
+        timeout=settings.request_timeout,
+        max_retries=settings.max_retries,
     ).bind_tools(review_tools)
 
     tool_node = ToolNode(review_tools)

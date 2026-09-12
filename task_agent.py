@@ -7,7 +7,8 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent_utils import normalize_tool_call
-from tool import coding_tools
+from config import load_settings
+from tool import task_tools
 
 
 class AgentState(TypedDict):
@@ -15,13 +16,16 @@ class AgentState(TypedDict):
 
 
 def build_task_agent():
+    settings = load_settings()
     llm = ChatOpenAI(
-        base_url="http://127.0.0.1:1234/v1",
-        api_key="lm_studio",
-        model="google/gemma-4-e2b",
-    ).bind_tools(coding_tools)
+        base_url=settings.base_url,
+        api_key=settings.api_key,
+        model=settings.task_model,
+        timeout=settings.request_timeout,
+        max_retries=settings.max_retries,
+    ).bind_tools(task_tools)
 
-    tool_node = ToolNode(coding_tools)
+    tool_node = ToolNode(task_tools)
 
     def general_agent(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
@@ -42,11 +46,10 @@ task_agent = build_task_agent()
 def run_task_agent(user_input: str, system_message: BaseMessage | None = None):
     active_system_message = system_message or SystemMessage(
         content=(
-            "You are an execution agent working inside the project folder. "
-            "For any request to create, write, update, modify, edit, or delete a file, "
-            "you MUST use the appropriate file tool. Do not merely print code or claim that "
-            "a file was changed. Read relevant files first, perform the requested action, "
-            "then return STATUS, FILES, and SUMMARY only."
+            "You are a read-only task agent working inside the project folder. "
+            "Answer questions and inspect project files when needed, but never create, "
+            "write, update, modify, move, copy, or delete files. Requests that require "
+            "file changes are handled by the coding agent through the supervisor."
         )
     )
     return task_agent.invoke(

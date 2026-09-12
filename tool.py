@@ -6,7 +6,6 @@ import subprocess
 
 from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_community.agent_toolkits import FileManagementToolkit
-from langchain_experimental.tools.python.tool import PythonREPLTool
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
@@ -22,32 +21,47 @@ def validator_tool(path: str) -> str:
 
 
 ALLOWED_COMMANDS = {
-    "python",
-    "pip",
-    "git",
     "dir",
     "ls",
     "pwd",
     "echo",
     "type",
     "cat",
+    "python",
 }
 
-BLOCKED_PATTERNS = [
-    "rm",
-    "del",
-    "rmdir",
-    "format",
-    "shutdown",
-    "reboot",
-    "taskkill",
-    "mkfs",
-    "diskpart",
-    "curl",
-    "wget",
-    "powershell",
-    "cmd /c",
-]
+READ_ONLY_COMMANDS = {"dir", "ls", "pwd", "type", "cat"}
+SAFE_OUTPUT_COMMANDS = {"echo"}
+PYTHON_CHECK_COMMANDS = {"-m py_compile", "-m pytest"}
+
+
+def _is_project_path(value: str) -> bool:
+    candidate = Path(value)
+    full_path = candidate if candidate.is_absolute() else (PROJECT_ROOT / candidate)
+    try:
+        return full_path.resolve().is_relative_to(PROJECT_ROOT)
+    except OSError:
+        return False
+
+
+def _is_allowed_command(parts: list[str]) -> bool:
+    executable = Path(parts[0]).name.lower()
+    if executable not in ALLOWED_COMMANDS:
+        return False
+    if executable in SAFE_OUTPUT_COMMANDS:
+        return True
+    if executable in READ_ONLY_COMMANDS:
+        return all(_is_project_path(part) for part in parts[1:] if not part.startswith("-"))
+    if executable == "python":
+        if len(parts) < 3 or parts[1] != "-m":
+            return False
+        module_command = " ".join(parts[1:3])
+        return module_command in PYTHON_CHECK_COMMANDS and all(
+            _is_project_path(part) for part in parts[3:] if not part.startswith("-")
+        )
+    return False
+
+
 @tool
 def get_current_time() -> str:
     """Returns the current date and time in a human-readable format."""
@@ -55,13 +69,8 @@ def get_current_time() -> str:
 
 @tool
 def safe_shell_cmd(command: str) -> str:
-    """Execute only approved shell commands."""
+    """Execute only approved read-only and Python validation commands."""
     command = command.strip()
-    normalized_command = command.lower()
-
-    for pattern in BLOCKED_PATTERNS:
-        if pattern in normalized_command:
-            return f"Blocked: '{pattern}' is not allowed."
 
     try:
         parts = shlex.split(command)
@@ -71,10 +80,8 @@ def safe_shell_cmd(command: str) -> str:
     if not parts:
         return "Empty command."
 
-    executable = parts[0].lower()
-
-    if executable not in ALLOWED_COMMANDS:
-        return f"'{executable}' is not an approved command."
+    if not _is_allowed_command(parts):
+        return "Command is not approved. Only project-scoped read commands and Python validation commands are allowed."
 
     try:
         result = subprocess.run(
@@ -92,7 +99,6 @@ def safe_shell_cmd(command: str) -> str:
 
 
 search_tools = DuckDuckGoSearchRun()
-python_Tools = PythonREPLTool()
 toolkit = FileManagementToolkit(root_dir=str(PROJECT_ROOT))
 
 tools = [
@@ -100,7 +106,6 @@ tools = [
     get_current_time,
     safe_shell_cmd,
     search_tools,
-    python_Tools,
     validator_tool,
 ]
 
@@ -117,7 +122,6 @@ coding_tool_names = [
     "get_current_time",
     "safe_shell_cmd",
     "duckduckgo_search",
-    "Python_REPL",
     "validator_tool",
 ]
 
@@ -131,4 +135,5 @@ review_tool_names = [
 
 coding_tools = [tools_by_name[name] for name in coding_tool_names if name in tools_by_name]
 review_tools = [tools_by_name[name] for name in review_tool_names if name in tools_by_name]
+task_tools = review_tools
 

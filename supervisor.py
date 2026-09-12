@@ -25,11 +25,32 @@ FILE_TASK_KEYWORDS = {
     "delete",
     "remove",
 }
+INFORMATIONAL_PREFIXES = re.compile(
+    r"^\s*(how|what|why|when|where|who|explain|describe|tell me|can you explain)\b",
+    re.IGNORECASE,
+)
+NON_MUTATING_REQUESTS = re.compile(
+    r"^\s*(write|create|give|provide)\s+(?:me\s+)?(?:a\s+)?"
+    r"(summary|overview|explanation|description)\b",
+    re.IGNORECASE,
+)
+FILE_TARGET_PATTERN = re.compile(
+    r"\b(file|files|folder|directory|module|script|code|function|class|component|test|project|documentation|readme)\b"
+    r"|[\w./\\-]+\.(?:py|js|ts|tsx|jsx|java|go|rs|md|json|yaml|yml|toml|css|html)\b",
+    re.IGNORECASE,
+)
 
 
 def _select_primary_agent(user_input: str) -> str:
     lowered = user_input.lower()
-    return "coding_agent" if any(keyword in lowered for keyword in FILE_TASK_KEYWORDS) else "task_agent"
+    if INFORMATIONAL_PREFIXES.search(user_input) or NON_MUTATING_REQUESTS.search(user_input):
+        return "task_agent"
+    has_file_operation = any(
+        re.search(rf"\b{re.escape(keyword)}\b", lowered)
+        for keyword in FILE_TASK_KEYWORDS
+    )
+    has_file_target = bool(FILE_TARGET_PATTERN.search(user_input))
+    return "coding_agent" if has_file_operation and has_file_target else "task_agent"
 
 
 def _latest_message_content(result: Dict[str, Any]) -> str:
@@ -179,7 +200,8 @@ def run_supervisor(
     max_rounds: int = MAX_REVIEW_ROUNDS,
     session_context: str = "",
 ) -> Dict[str, Any]:
-    max_rounds = max(1, max_rounds)
+    if isinstance(max_rounds, bool) or not isinstance(max_rounds, int) or max_rounds < 1:
+        raise ValueError("max_rounds must be a positive integer")
     history: List[Dict[str, str]] = []
     coding_text = ""
     review_text = ""
@@ -214,10 +236,7 @@ def run_supervisor(
     for round_number in range(1, max_rounds + 1):
         before_snapshot = _project_snapshot()
         try:
-            if primary_agent == "coding_agent":
-                task_result = run_coding_agent(revision_task)
-            else:
-                task_result = run_task_agent(revision_task)
+            task_result = run_coding_agent(revision_task)
         except Exception as error:
             coding_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
             review_text = "VERDICT: needs_discussion\nSUMMARY: The task agent failed before completing the request.\nISSUES:\n- Agent execution failed."
