@@ -100,7 +100,7 @@ The supported settings are:
 - `DEX_MODEL_TIMEOUT`
 - `DEX_MODEL_MAX_RETRIES`
 
-The defaults preserve the existing LM Studio setup. The application still requires a compatible local server to be running before agent calls are made.
+The defaults preserve the existing LM Studio setup. At startup, the application checks the configured endpoint's `/models` route before showing the task interface. If the check fails, it prints the configuration or connection problem and exits without accepting work.
 
 ## Future extension / wrapper vision
 
@@ -203,6 +203,7 @@ python main.py
 
 The app will:
 
+- validate the model configuration and endpoint health
 - show the banner and project setup prompts
 - ask for ecosystem / framework / language
 - prompt for a task

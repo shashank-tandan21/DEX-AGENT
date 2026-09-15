@@ -1,8 +1,14 @@
 from app_ui import get_project_setup, main as launch_app_ui
+from health import run_startup_checks
 from supervisor import format_supervisor_report, run_supervisor
 
 
 def main() -> None:
+    health = run_startup_checks()
+    if not health.ok:
+        print(f"Startup checks failed: {health.message}")
+        print("Start the configured model server and verify your DEX_* settings before retrying.")
+        return
     launch_app_ui()
     ecosystem, framework, language = get_project_setup()
     project_context = (

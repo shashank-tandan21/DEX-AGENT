@@ -44,6 +44,10 @@ The fixes should be implemented in this order because later work depends on earl
 - Restricted the task agent to read-only tools and aligned its prompt with that boundary.
 - Made supervisor routing intent-aware so informational requests do not enter the coding loop.
 - Added explicit `max_rounds` validation and supervisor routing/parser contract tests.
+- Added mocked supervisor tests for approval, revision, malformed review, agent failures, and round-limit escalation.
+- Added direct verification tests for missing, unchanged, and outside-project files.
+- Added startup health checks for configuration and the OpenAI-compatible `/models` endpoint.
+- Added health tests for reachable, unavailable, malformed, and invalid startup states.
 
 The remaining items below are still planned work.
 
