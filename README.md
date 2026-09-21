@@ -204,6 +204,7 @@ python main.py
 The app will:
 
 - validate the model configuration and endpoint health
+- initialize secret-safe structured logging for task and review lifecycle events
 - show the banner and project setup prompts
 - ask for ecosystem / framework / language
 - prompt for a task
@@ -219,11 +220,19 @@ quit
 stop
 ```
 
+Operational logs include a short task ID, agent, round, verdict, and status. Prompt text, session context, and API keys are excluded from these lifecycle logs.
+
 ## Current status
 
 This project is in an active prototype stage.
 
 The current code verifies that the modules compile successfully and the orchestration loop is operational, but the solution still depends on the quality and availability of the local model backend. In other words, the project is working structurally, but the reliability of the completed task output depends on the model behavior and the tools it can call.
+
+The automated test suite and dependency check pass in the current virtual environment. Live-model acceptance requires the configured OpenAI-compatible server to be running at the configured `DEX_MODEL_BASE_URL`; when it is unavailable, startup health checks stop the application before accepting tasks. A live non-mutating supervisor smoke test has passed against LM Studio.
+
+### Live acceptance record
+
+On 2026-09-19, the `/models` health check passed and a non-mutating task completed through `task_agent`. The first smoke test exposed a stale `coding_tools` reference in [task_agent.py](task_agent.py) after the task agent had been restricted to `task_tools`. The reference was corrected, and the same request then completed successfully. Post-fix validation passed 28 tests, compilation, and dependency checks.
 
 ## Notes and limitations
 

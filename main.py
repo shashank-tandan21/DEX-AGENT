@@ -1,9 +1,11 @@
 from app_ui import get_project_setup, main as launch_app_ui
 from health import run_startup_checks
+from observability import configure_logging
 from supervisor import format_supervisor_report, run_supervisor
 
 
 def main() -> None:
+    configure_logging()
     health = run_startup_checks()
     if not health.ok:
         print(f"Startup checks failed: {health.message}")

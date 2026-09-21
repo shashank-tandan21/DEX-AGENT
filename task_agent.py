@@ -29,7 +29,7 @@ def build_task_agent():
 
     def general_agent(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
-        return {"messages": [normalize_tool_call(response, coding_tools)]}
+        return {"messages": [normalize_tool_call(response, task_tools)]}
 
     graph = StateGraph(AgentState)
     graph.add_node("general_ag", general_agent)

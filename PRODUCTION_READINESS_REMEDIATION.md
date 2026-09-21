@@ -48,6 +48,23 @@ The fixes should be implemented in this order because later work depends on earl
 - Added direct verification tests for missing, unchanged, and outside-project files.
 - Added startup health checks for configuration and the OpenAI-compatible `/models` endpoint.
 - Added health tests for reachable, unavailable, malformed, and invalid startup states.
+- Added task-scoped structured lifecycle logging with secret and prompt filtering.
+- Added observability tests for task IDs, sensitive-field filtering, and supervisor events.
+- Clean-environment validation passed: dependency consistency and the complete automated test suite are healthy.
+- Live-model acceptance initially exposed and fixed a stale `coding_tools` reference in the read-only task agent.
+- After the fix, LM Studio health checks and a live non-mutating supervisor task completed successfully.
+
+### Live Acceptance Record - 2026-09-19
+
+- Endpoint: `http://127.0.0.1:1234/v1`
+- Startup health check: passed; `/models` was reachable.
+- Live request: `Explain in one sentence what a software test is.`
+- Expected route: read-only `task_agent`, with review skipped.
+- Initial result: failed with `name 'coding_tools' is not defined`.
+- Root cause: `task_agent.py` had been migrated to `task_tools`, but `normalize_tool_call()` still received the removed `coding_tools` name.
+- Fix: changed the task-agent normalization call to use `task_tools`.
+- Retest result: passed with `Task status: complete`, `Primary agent: task_agent`, and `Review outcome: not_applicable`.
+- Post-fix checks: 28 tests passed, all Python modules compiled, and `pip check` reported no broken requirements.
 
 The remaining items below are still planned work.
 

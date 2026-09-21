@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from coding_agent import run_coding_agent
+from observability import log_event, new_task_id
 from task_agent import run_task_agent
 from review_agent import run_review_agent
 
@@ -203,6 +204,7 @@ def run_supervisor(
     if isinstance(max_rounds, bool) or not isinstance(max_rounds, int) or max_rounds < 1:
         raise ValueError("max_rounds must be a positive integer")
     history: List[Dict[str, str]] = []
+    task_id = new_task_id()
     coding_text = ""
     review_text = ""
     revision_task = (
@@ -211,12 +213,20 @@ def run_supervisor(
         f"User request:\n{user_input}"
     )
     primary_agent = _select_primary_agent(user_input)
+    log_event(
+        logger,
+        "supervisor_started",
+        task_id=task_id,
+        agent=primary_agent,
+        max_rounds=max_rounds,
+    )
 
     if primary_agent == "task_agent":
         try:
             task_result = run_task_agent(revision_task)
         except Exception as error:
             task_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
+            log_event(logger, "task_agent_failed", task_id=task_id, error_type=type(error).__name__)
             _log_escalation(1, "task agent failure")
             return {
                 "status": "escalated",
@@ -228,12 +238,15 @@ def run_supervisor(
                 "history": [],
                 "session_context": _session_context(user_input, "", task_text, "agent failure"),
             }
-        return _direct_task_report(
+        report = _direct_task_report(
             user_input,
             _latest_message_content(task_result),
         )
+        log_event(logger, "supervisor_completed", task_id=task_id, status=report["status"], rounds=1)
+        return report
 
     for round_number in range(1, max_rounds + 1):
+        log_event(logger, "coding_round_started", task_id=task_id, round=round_number, agent=primary_agent)
         before_snapshot = _project_snapshot()
         try:
             task_result = run_coding_agent(revision_task)
@@ -250,6 +263,13 @@ def run_supervisor(
                 }
             )
             _log_escalation(round_number, "primary agent failure")
+            log_event(
+                logger,
+                "coding_agent_failed",
+                task_id=task_id,
+                round=round_number,
+                error_type=type(error).__name__,
+            )
             return {
                 "status": "escalated",
                 "rounds": round_number,
@@ -270,6 +290,13 @@ def run_supervisor(
             verification_issue = verification_issue or "The coding agent did not change any project files."
 
         if verification_issue:
+            log_event(
+                logger,
+                "mechanical_verification_failed",
+                task_id=task_id,
+                round=round_number,
+                issue=verification_issue[:160],
+            )
             review_text = (
                 "VERDICT: request_changes\n"
                 f"SUMMARY: {verification_issue}\n"
@@ -322,6 +349,13 @@ def run_supervisor(
                     "agent": primary_agent,
                 }
             )
+            log_event(
+                logger,
+                "review_agent_failed",
+                task_id=task_id,
+                round=round_number,
+                error_type=type(error).__name__,
+            )
             return {
                 "status": "escalated",
                 "rounds": round_number,
@@ -352,9 +386,16 @@ def run_supervisor(
                 "agent": primary_agent,
             }
         )
+        log_event(
+            logger,
+            "review_completed",
+            task_id=task_id,
+            round=round_number,
+            verdict=verdict or "unknown",
+        )
 
         if verdict == "approve":
-            return {
+            report = {
                 "status": "complete",
                 "rounds": round_number,
                 "verdict": verdict,
@@ -364,10 +405,12 @@ def run_supervisor(
                 "history": history,
                 "session_context": _session_context(user_input, changed_files, coding_text, review_text),
             }
+            log_event(logger, "supervisor_completed", task_id=task_id, status=report["status"], rounds=round_number)
+            return report
 
         if verdict == "needs_discussion":
             _log_escalation(round_number, "review requested discussion")
-            return {
+            report = {
                 "status": "escalated",
                 "rounds": round_number,
                 "verdict": verdict,
@@ -377,6 +420,8 @@ def run_supervisor(
                 "history": history,
                 "session_context": _session_context(user_input, changed_files, coding_text, review_text),
             }
+            log_event(logger, "supervisor_escalated", task_id=task_id, reason="needs_discussion", rounds=round_number)
+            return report
 
         revision_task = (
             f"Project setup context:\n{lang_require or 'not provided'}\n\n"
@@ -387,7 +432,7 @@ def run_supervisor(
         )
 
     _log_escalation(max_rounds, "maximum review rounds reached")
-    return {
+    report = {
         "status": "escalated",
         "rounds": max_rounds,
         "verdict": "request_changes",
@@ -397,6 +442,8 @@ def run_supervisor(
         "history": history,
         "session_context": _session_context(user_input, changed_files, coding_text, review_text),
     }
+    log_event(logger, "supervisor_escalated", task_id=task_id, reason="max_rounds", rounds=max_rounds)
+    return report
 
 
 def format_supervisor_report(report: Dict[str, Any]) -> str:
