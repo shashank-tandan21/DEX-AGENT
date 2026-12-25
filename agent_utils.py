@@ -4,6 +4,9 @@ from typing import Any, Iterable
 
 from langchain_core.messages import AIMessage
 
+# Caps the steps inside one agent run; each tool call uses two steps.
+AGENT_RUN_CONFIG = {"recursion_limit": 50}
+
 
 def normalize_tool_call(response: AIMessage, available_tools: Iterable[Any]) -> AIMessage:
     """Convert local-model JSON tool requests into native LangChain tool calls."""

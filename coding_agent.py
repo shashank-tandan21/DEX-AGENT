@@ -6,7 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from agent_utils import normalize_tool_call
+from agent_utils import AGENT_RUN_CONFIG, normalize_tool_call
 from config import load_settings
 from prompt import system_prompt
 from tool import coding_tools
@@ -26,7 +26,7 @@ def build_coding_agent():
         max_retries=settings.max_retries,
     ).bind_tools(coding_tools)
 
-    tool_node = ToolNode(coding_tools)
+    tool_node = ToolNode(coding_tools, handle_tool_errors=True)
 
     def brain(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
@@ -46,7 +46,10 @@ coding_agent = build_coding_agent()
 
 def run_coding_agent(user_input: str, system_message: BaseMessage | None = None):
     active_system_message = system_message or system_prompt
-    return coding_agent.invoke({"messages": [active_system_message, HumanMessage(content=user_input)]})
+    return coding_agent.invoke(
+        {"messages": [active_system_message, HumanMessage(content=user_input)]},
+        config=AGENT_RUN_CONFIG,
+    )
 
 
 if __name__ == "__main__":

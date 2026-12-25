@@ -101,7 +101,7 @@ class SupervisorContractTests(unittest.TestCase):
         self.assertEqual([item["verdict"] for item in report["history"]], ["request_changes", "approve"])
         self.assertIn("Missing validation", coding_mock.call_args_list[1].args[0])
 
-    def test_malformed_review_escalates_after_round_limit(self):
+    def test_malformed_review_is_retried_then_escalated(self):
         coding = self._agent_result(
             "STATUS: done\nFILES: app_ui.py\nSUMMARY: Updated the UI."
         )
@@ -109,11 +109,12 @@ class SupervisorContractTests(unittest.TestCase):
         snapshots = [{"app_ui.py": "before"}, {"app_ui.py": "after"}]
         with patch("supervisor.run_coding_agent", return_value=coding), patch(
             "supervisor.run_review_agent", return_value=malformed_review
-        ), patch("supervisor._project_snapshot", side_effect=snapshots):
+        ) as review_mock, patch("supervisor._project_snapshot", side_effect=snapshots):
             report = run_supervisor("Update app_ui.py", max_rounds=1)
 
         self.assertEqual(report["status"], "escalated")
-        self.assertEqual(report["verdict"], "request_changes")
+        self.assertEqual(report["verdict"], "needs_discussion")
+        self.assertEqual(review_mock.call_count, 2)
         self.assertEqual(report["rounds"], 1)
         self.assertIn("could not be parsed", report["review_summary"])
 

@@ -6,7 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from agent_utils import normalize_tool_call
+from agent_utils import AGENT_RUN_CONFIG, normalize_tool_call
 from config import load_settings
 from tool import task_tools
 
@@ -25,11 +25,11 @@ def build_task_agent():
         max_retries=settings.max_retries,
     ).bind_tools(task_tools)
 
-    tool_node = ToolNode(task_tools)
+    tool_node = ToolNode(task_tools, handle_tool_errors=True)
 
     def general_agent(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
-        return {"messages": [normalize_tool_call(response, coding_tools)]}
+        return {"messages": [normalize_tool_call(response, task_tools)]}
 
     graph = StateGraph(AgentState)
     graph.add_node("general_ag", general_agent)
@@ -62,7 +62,8 @@ def run_task_agent(user_input: str, system_message: BaseMessage | None = None):
                     )
                 )
             ]
-        }
+        },
+        config=AGENT_RUN_CONFIG,
     )
 
 

@@ -17,19 +17,26 @@ def main() -> None:
         f"Language: {language}"
     )
     session_context = ""
+    pending_request = ""
 
     while True:
-        user_input = input("Enter a task: ")
+        user_input = input("Your answer (or 'cancel'): " if pending_request else "Enter a task: ")
         if user_input.strip().lower() in {"exit", "quit", "stop"}:
             break
         if not user_input.strip():
             continue
+        if pending_request:
+            if user_input.strip().lower() == "cancel":
+                pending_request = ""
+                continue
+            user_input = f"{pending_request}\nUser's answer: {user_input}"
         report = run_supervisor(
             user_input,
             lang_require=project_context,
             session_context=session_context,
         )
         session_context = report.get("session_context", session_context)
+        pending_request = report.get("pending_request", "")
         print(format_supervisor_report(report))
 
 

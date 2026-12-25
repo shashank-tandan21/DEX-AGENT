@@ -6,7 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from agent_utils import normalize_tool_call
+from agent_utils import AGENT_RUN_CONFIG, normalize_tool_call
 from config import load_settings
 from review_prompt import system_prompt
 from tool import review_tools
@@ -26,7 +26,7 @@ def build_review_agent():
         max_retries=settings.max_retries,
     ).bind_tools(review_tools)
 
-    tool_node = ToolNode(review_tools)
+    tool_node = ToolNode(review_tools, handle_tool_errors=True)
 
     def brain(state: AgentState) -> AgentState:
         response = llm.invoke(state["messages"])
@@ -45,7 +45,10 @@ review_agent = build_review_agent()
 
 
 def run_review_agent(review_input: str):
-    return review_agent.invoke({"messages": [system_prompt, HumanMessage(content=review_input)]})
+    return review_agent.invoke(
+        {"messages": [system_prompt, HumanMessage(content=review_input)]},
+        config=AGENT_RUN_CONFIG,
+    )
 
 
 if __name__ == "__main__":

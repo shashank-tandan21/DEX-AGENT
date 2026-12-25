@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -12,25 +13,26 @@ MAX_REVIEW_ROUNDS = 3
 PROJECT_ROOT = Path(__file__).resolve().parent
 VALID_VERDICTS = {"approve", "request_changes", "needs_discussion"}
 ESCALATION_POLICY = "log_and_stop"
+IGNORED_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "node_modules"}
 logger = logging.getLogger(__name__)
 
-FILE_TASK_KEYWORDS = {
-    "create",
-    "make",
-    "write",
-    "update",
-    "modify",
-    "edit",
-    "change",
-    "delete",
-    "remove",
-}
+FILE_TASK_PATTERN = re.compile(
+    r"\b(create|make|write|update|modify|edit|change|delete|remove|fix|add|implement|refactor"
+    r"|build|rename|move|copy|replace|convert|rewrite|insert|generate|improve|optimi[sz]e|debug)\b",
+    re.IGNORECASE,
+)
+POLITE_PREFIX = re.compile(
+    r"^\s*(?:(?:please|now|then|also|and|ok(?:ay)?|(?:can|could|would|will) you|how about (?:you|we)"
+    r"|let'?s|i want you to|i need you to)\b[\s,]*)+",
+    re.IGNORECASE,
+)
 INFORMATIONAL_PREFIXES = re.compile(
-    r"^\s*(how|what|why|when|where|who|explain|describe|tell me|can you explain)\b",
+    r"^\s*(how|what|why|when|where|who|which|explain|describe|tell me|show me"
+    r"|is|are|do|does|did|has|have|should|can|could|would|will)\b",
     re.IGNORECASE,
 )
 NON_MUTATING_REQUESTS = re.compile(
-    r"^\s*(write|create|give|provide)\s+(?:me\s+)?(?:a\s+)?"
+    r"^\s*(write|create|give|provide|make|generate)\s+(?:me\s+)?(?:an?\s+)?"
     r"(summary|overview|explanation|description)\b",
     re.IGNORECASE,
 )
@@ -42,15 +44,14 @@ FILE_TARGET_PATTERN = re.compile(
 
 
 def _select_primary_agent(user_input: str) -> str:
-    lowered = user_input.lower()
-    if INFORMATIONAL_PREFIXES.search(user_input) or NON_MUTATING_REQUESTS.search(user_input):
+    request = POLITE_PREFIX.sub("", user_input)
+    if INFORMATIONAL_PREFIXES.search(request) or NON_MUTATING_REQUESTS.search(request):
         return "task_agent"
-    has_file_operation = any(
-        re.search(rf"\b{re.escape(keyword)}\b", lowered)
-        for keyword in FILE_TASK_KEYWORDS
-    )
-    has_file_target = bool(FILE_TARGET_PATTERN.search(user_input))
-    return "coding_agent" if has_file_operation and has_file_target else "task_agent"
+    # "Fix ..." or "make it blue" is an instruction even when no file is named.
+    if FILE_TASK_PATTERN.match(request.lstrip()):
+        return "coding_agent"
+    mentions_change = FILE_TASK_PATTERN.search(request) and FILE_TARGET_PATTERN.search(request)
+    return "coding_agent" if mentions_change else "task_agent"
 
 
 def _latest_message_content(result: Dict[str, Any]) -> str:
@@ -61,19 +62,38 @@ def _latest_message_content(result: Dict[str, Any]) -> str:
     return getattr(last_message, "content", "") or ""
 
 
+def _normalize_labels(text: str) -> str:
+    """Turn labels such as '**VERDICT:** approve' into 'VERDICT: approve'."""
+    return re.sub(
+        r"(?im)^[ \t#*_`>-]*(VERDICT|SUMMARY|ISSUES|STATUS|FILES|QUESTION)[*_`]*[ \t]*:[*_`]*[ \t]*",
+        lambda match: f"{match.group(1).upper()}: ",
+        text,
+    )
+
+
 def _extract_field(text: str, field_name: str) -> str:
-    pattern = rf"(?im)^{re.escape(field_name)}\s*:\s*(.+)$"
+    pattern = rf"(?im)^{re.escape(field_name)}\s*:\s*(?!(?:VERDICT|SUMMARY|ISSUES|STATUS|FILES|QUESTION)\s*:)(.+)$"
     match = re.search(pattern, text)
     return match.group(1).strip() if match else ""
 
 
 def _extract_verdict(text: str) -> str:
-    verdict = _extract_field(text, "VERDICT").lower()
+    verdict = _extract_field(text, "VERDICT").strip("*_`. ").lower()
     return verdict if verdict in VALID_VERDICTS else ""
 
 
 def _extract_files(text: str) -> str:
-    return _extract_field(text, "FILES")
+    files = _extract_field(text, "FILES")
+    return "" if files.strip(" .").lower() in {"none", "n/a"} else files
+
+
+def _extract_question(text: str, changed_files: str) -> str:
+    if _extract_field(text, "STATUS").lower().startswith("question"):
+        return _extract_field(text, "QUESTION") or text
+    # Small models often ask in plain text instead of using the format.
+    if not changed_files and not _extract_files(text) and text.rstrip().endswith("?"):
+        return text.strip()
+    return ""
 
 
 def _parse_review_response(text: str) -> tuple[str, str]:
@@ -83,17 +103,26 @@ def _parse_review_response(text: str) -> tuple[str, str]:
         return "", "VERDICT must be approve, request_changes, or needs_discussion."
     if not summary:
         return "", "SUMMARY must contain a non-empty sentence."
-    if not re.search(r"(?im)^ISSUES\s*:\s*(?:none|(?:\r?\n\s*-\s*.+))", text):
+    issues = re.search(r"(?ims)^ISSUES\s*:\s*(\S.*)", text)
+    if not issues:
         return "", "ISSUES section is missing or empty."
+    first_issue = issues.group(1).splitlines()[0].strip(" -*.")
+    no_issues = re.fullmatch(
+        r"(none|n/a|nothing)( found| identified)?|no (\w+ )*issues?( found)?", first_issue, re.IGNORECASE
+    )
+    if verdict == "approve" and not no_issues:
+        return "request_changes", ""
     return verdict, ""
 
 
 def _project_snapshot() -> Dict[str, str]:
     snapshot: Dict[str, str] = {}
-    for path in PROJECT_ROOT.rglob("*"):
-        if not path.is_file() or ".venv" in path.parts or "__pycache__" in path.parts:
-            continue
-        snapshot[str(path.relative_to(PROJECT_ROOT))] = sha256(path.read_bytes()).hexdigest()
+    for folder, subfolders, names in os.walk(PROJECT_ROOT):
+        subfolders[:] = [name for name in subfolders if name not in IGNORED_DIRS]
+        for name in names:
+            path = Path(folder) / name
+            if path.is_file():
+                snapshot[str(path.relative_to(PROJECT_ROOT))] = sha256(path.read_bytes()).hexdigest()
     return snapshot
 
 
@@ -103,17 +132,19 @@ def _verify_coding_result(files_text: str, before: Dict[str, str]) -> str:
 
     issues: List[str] = []
     for raw_path in files_text.split(","):
-        relative_path = raw_path.strip()
+        relative_path = raw_path.strip().removeprefix("- ").strip("`* ")
         if not relative_path:
             continue
         path = (PROJECT_ROOT / relative_path).resolve()
         if not path.is_relative_to(PROJECT_ROOT):
             issues.append(f"Reported path is outside the project: {relative_path}")
             continue
+        key = str(path.relative_to(PROJECT_ROOT))
         if not path.is_file():
+            if key in before:
+                continue  # The file existed before, so this is a deletion.
             issues.append(f"Reported file does not exist: {relative_path}")
             continue
-        key = str(path.relative_to(PROJECT_ROOT))
         current_hash = sha256(path.read_bytes()).hexdigest()
         if before.get(key) == current_hash:
             issues.append(f"Reported file was not changed: {relative_path}")
@@ -124,7 +155,7 @@ def _verify_coding_result(files_text: str, before: Dict[str, str]) -> str:
             except (OSError, SyntaxError, UnicodeError) as error:
                 issues.append(f"Python verification failed for {relative_path}: {error}")
 
-    return " ".join(issues)
+    return " ".join(dict.fromkeys(issues))
 
 
 def _log_escalation(round_number: int, reason: str) -> None:
@@ -205,11 +236,12 @@ def run_supervisor(
     history: List[Dict[str, str]] = []
     coding_text = ""
     review_text = ""
-    revision_task = (
+    changed_files = ""
+    task_context = (
         f"Project setup context:\n{lang_require or 'not provided'}\n\n"
         f"Conversation context from earlier requests:\n{session_context or 'none'}\n\n"
-        f"User request:\n{user_input}"
     )
+    revision_task = f"{task_context}User request:\n{user_input}"
     primary_agent = _select_primary_agent(user_input)
 
     if primary_agent == "task_agent":
@@ -233,18 +265,24 @@ def run_supervisor(
             _latest_message_content(task_result),
         )
 
+    task_start: Dict[str, str] | None = None
     for round_number in range(1, max_rounds + 1):
         before_snapshot = _project_snapshot()
+        if task_start is None:
+            task_start = before_snapshot
         try:
             task_result = run_coding_agent(revision_task)
         except Exception as error:
+            changed_files = _changed_files(task_start, _project_snapshot())
             coding_text = f"STATUS: error\nSUMMARY: Agent execution failed: {error}"
+            if changed_files:
+                coding_text += f"\nFILES LEFT CHANGED, NOT REVIEWED: {changed_files}"
             review_text = "VERDICT: needs_discussion\nSUMMARY: The task agent failed before completing the request.\nISSUES:\n- Agent execution failed."
             history.append(
                 {
                     "round": str(round_number),
                     "verdict": "needs_discussion",
-                    "files": "",
+                    "files": changed_files,
                     "review_summary": "The task agent failed before completing the request.",
                     "agent": primary_agent,
                 }
@@ -258,15 +296,42 @@ def run_supervisor(
                 "coding_summary": coding_text,
                 "review_summary": review_text,
                 "history": history,
-                "session_context": _session_context(user_input, "", coding_text, review_text),
+                "session_context": _session_context(user_input, changed_files, coding_text, review_text),
             }
-        coding_text = _latest_message_content(task_result)
+        coding_text = _normalize_labels(_latest_message_content(task_result))
         after_snapshot = _project_snapshot()
         reported_files = _extract_files(coding_text)
-        actual_files = _changed_files(before_snapshot, after_snapshot)
-        changed_files = reported_files or actual_files
-        verification_issue = _verify_coding_result(changed_files, before_snapshot)
-        if not actual_files:
+        round_files = _changed_files(before_snapshot, after_snapshot)
+        # The filesystem, not the agent's report, decides what gets reviewed.
+        changed_files = _changed_files(task_start, after_snapshot)
+
+        question = _extract_question(coding_text, round_files)
+        if question:
+            review_text = "Waiting for the user's answer."
+            history.append(
+                {
+                    "round": str(round_number),
+                    "verdict": "needs_discussion",
+                    "files": changed_files,
+                    "review_summary": review_text,
+                    "agent": primary_agent,
+                }
+            )
+            return {
+                "status": "needs_input",
+                "rounds": round_number,
+                "verdict": "needs_discussion",
+                "agent_used": primary_agent,
+                "coding_summary": question,
+                "review_summary": review_text,
+                "history": history,
+                "session_context": _session_context(user_input, changed_files, coding_text, review_text),
+                "pending_request": f"{user_input}\nYou asked: {question}",
+            }
+
+        files_to_verify = ", ".join(filter(None, [reported_files, changed_files]))
+        verification_issue = _verify_coding_result(files_to_verify, task_start)
+        if not round_files:
             verification_issue = verification_issue or "The coding agent did not change any project files."
 
         if verification_issue:
@@ -285,7 +350,7 @@ def run_supervisor(
                 }
             )
             revision_task = (
-                f"Project setup context:\n{lang_require or 'not provided'}\n\n"
+                f"{task_context}"
                 f"Original user request:\n{user_input}\n\n"
                 f"Latest task agent summary:\n{coding_text}\n\n"
                 f"Mechanical verification failures:\n{verification_issue}\n\n"
@@ -293,18 +358,34 @@ def run_supervisor(
             )
             continue
 
+        touched_files = ", ".join(
+            path if path in after_snapshot else f"{path} (deleted)"
+            for path in changed_files.split(", ")
+        )
         review_task = (
             "Review the implementation below and verify it matches the user request.\n\n"
             f"Project setup context:\n{lang_require or 'not provided'}\n\n"
             f"User request:\n{user_input}\n\n"
             f"Primary agent: {primary_agent}\n\n"
             f"Task agent summary:\n{coding_text}\n\n"
-            f"Touched files: {changed_files or 'not specified'}\n\n"
-            f"Supervisor verification: {verification_issue or 'reported files exist and changed'}\n\n"
+            f"Touched files: {touched_files}\n\n"
+            "Supervisor verification: changes confirmed on disk\n\n"
             "Inspect the relevant files and return the required structured verdict."
         )
         try:
-            review_result = run_review_agent(review_task)
+            review_text = _normalize_labels(_latest_message_content(run_review_agent(review_task)))
+            verdict, parsing_issue = _parse_review_response(review_text)
+            if parsing_issue:
+                # The format is the reviewer's mistake, so ask the reviewer again, not the coder.
+                review_text = _normalize_labels(
+                    _latest_message_content(
+                        run_review_agent(
+                            f"{review_task}\n\nYour previous response was rejected: {parsing_issue} "
+                            "Return only the required structure."
+                        )
+                    )
+                )
+                verdict, parsing_issue = _parse_review_response(review_text)
         except Exception as error:
             review_text = (
                 "VERDICT: needs_discussion\n"
@@ -332,12 +413,10 @@ def run_supervisor(
                 "history": history,
                 "session_context": _session_context(user_input, changed_files, coding_text, review_text),
             }
-        review_text = _latest_message_content(review_result)
-        verdict, parsing_issue = _parse_review_response(review_text)
         if parsing_issue:
-            verdict = "request_changes"
+            verdict = "needs_discussion"
             review_text = (
-                "VERDICT: request_changes\n"
+                "VERDICT: needs_discussion\n"
                 "SUMMARY: Reviewer response could not be parsed.\n"
                 f"ISSUES:\n- {parsing_issue}"
             )
@@ -379,7 +458,7 @@ def run_supervisor(
             }
 
         revision_task = (
-            f"Project setup context:\n{lang_require or 'not provided'}\n\n"
+            f"{task_context}"
             f"Original user request:\n{user_input}\n\n"
             f"Latest task agent summary:\n{coding_text}\n\n"
             f"Review feedback:\n{review_text}\n\n"

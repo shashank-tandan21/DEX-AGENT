@@ -39,4 +39,8 @@ When you finish, return a short structured summary:
 STATUS: done
 FILES: comma-separated list of changed files
 SUMMARY: one sentence explaining the final change
+
+If you must ask the user something before you can continue, change no files and return only:
+STATUS: question
+QUESTION: the one thing you need to know
 """)

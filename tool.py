@@ -3,6 +3,7 @@ from langchain.tools import tool
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_community.agent_toolkits import FileManagementToolkit
@@ -83,6 +84,9 @@ def safe_shell_cmd(command: str) -> str:
     if not _is_allowed_command(parts):
         return "Command is not approved. Only project-scoped read commands and Python validation commands are allowed."
 
+    if Path(parts[0]).name.lower() == "python":
+        parts[0] = sys.executable
+
     try:
         result = subprocess.run(
             parts,
@@ -90,9 +94,12 @@ def safe_shell_cmd(command: str) -> str:
             text=True,
             shell=False,
             timeout=30,
+            cwd=PROJECT_ROOT,
         )
     except subprocess.TimeoutExpired:
         return "Command timed out after 30 seconds."
+    except OSError as error:
+        return f"Command is not available here ({error}). Use list_directory or read_file instead."
 
     output = result.stdout if result.stdout else result.stderr
     return f"Exit code: {result.returncode}\n{output}".strip()
