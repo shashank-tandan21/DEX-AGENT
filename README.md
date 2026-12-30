@@ -187,13 +187,21 @@ These override the saved choice. [.env.example](.env.example) lists them; the ap
 
 [PROJECT_PLAN.md](PROJECT_PLAN.md) holds the original roadmap.
 
-## For developers
+## Test files
+
+The files whose names start with `test_` are there for testing only. They check that DEX-AGENT still works after a change, for example that keys are hidden, that agents cannot open secret files, and that a team does not overwrite its own work. The app runs without them.
+
+Run all tests with:
 
 ```powershell
 python -m unittest
 ```
 
-The tests use an imitation model server on your computer, so they need no key and no internet. [ARCHITECTURE.md](ARCHITECTURE.md) lists what each file does and how to add a tool or a role.
+`OK` at the end means that everything passed. The tests use an imitation model server on your computer, so they need no key, no internet and no tokens. They check the app's own steps, not how good a real model's code is.
+
+## For developers
+
+[ARCHITECTURE.md](ARCHITECTURE.md) lists what each file does and how to add a tool or a role. Please run the tests before you share a change.
 
 ## Licence
 
