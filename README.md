@@ -190,3 +190,7 @@ python -m unittest
 ```
 
 The tests use an imitation model server on your computer, so they need no key and no internet. [ARCHITECTURE.md](ARCHITECTURE.md) lists what each file does and how to add a tool or a role.
+
+## Licence
+
+[MIT](LICENSE). You may use, change and share DEX-AGENT, as long as you keep the licence text.

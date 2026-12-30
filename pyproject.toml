@@ -7,6 +7,7 @@ name = "dex-agent"
 version = "0.1.0"
 description = "A terminal coding agent for models that run on your own computer"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
     "ddgs~=9.14",
