@@ -1,11 +1,19 @@
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import config
 from config import load_settings
 
 
 class ConfigTests(unittest.TestCase):
+    def setUp(self):
+        # Never read the model the developer saved on this computer.
+        no_file = patch.object(config, "CONFIG_FILE", Path("missing") / "config.json")
+        no_file.start()
+        self.addCleanup(no_file.stop)
+
     def test_defaults_preserve_local_model_configuration(self):
         names = (
             "DEX_MODEL_BASE_URL",

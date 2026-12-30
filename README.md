@@ -1,257 +1,192 @@
-# DEX-JUNIOR AI AGENT
+# DEX-AGENT
 
-DEX-JUNIOR AI AGENT is a local, self-hosted AI development assistant built around a coding agent, review agent, and supervisor loop. The project is designed to help teams work with local or private models for software tasks while lowering costs and keeping quality strong enough to compete with frontier-model workflows.
+**Your own private team of coding agents. You choose the team, it runs on your model, and nothing in your project changes until you say yes.**
 
-The core idea is simple: keep AI development local, flexible, and cost-aware. Instead of paying continuously for premium model access and token-heavy cloud usage, the system is built to support a local model setup that can run from a private Docker environment, local server, or other self-hosted endpoint while maintaining reliable output quality.
+DEX-AGENT is a coding agent for the terminal. It is made for people who run open-source models on their own graphics card and do not want to pay for an API. If you have an API key, you can use that too.
 
-This repository is still in active development, so the README reflects the current implementation and intended workflow rather than a finalized production release.
+> **Status: prototype.** The app's own steps are covered by automatic tests. It has been tried with an online model, but not yet with a local one. Use it on projects that are saved in git.
 
-## Project purpose
+**New here?** [ARCHITECTURE.md](ARCHITECTURE.md) explains in simple words how a request travels through the agents, where every API call goes, and what is saved.
 
-The system is meant to act like a lightweight local software engineering workflow focused on privacy, control, and lower operating cost:
+## What it does
 
-- a task is submitted by the user
-- a coding agent reads and edits files
-- a review agent inspects the result and returns a structured verdict
-- a supervisor coordinates the loop and enforces revision or escalation rules
+- **Works with your model:** LM Studio, Ollama, llama.cpp, Jan, vLLM, or any OpenAI-compatible server.
+- **A team in plain words:** "5 workers, 2 supervisors, 2 evaluators, 1 tester". No config files.
+- **Checked work:** other agents review every change. One objection sends the work back.
+- **You decide:** you see every added and removed line before your project changes.
+- **Privacy built in:** secret files are closed to agents, and recognised keys are hidden before text is sent to a model.
+- **Live panel:** see what every agent is doing, and how the votes stand, while they work.
+- **Memory and skills:** agents remember earlier work, and you can teach them how you like things done.
+- **Fits your computer:** it reads your graphics card and tells you which model and team size make sense.
 
-The goal is to keep the coding and review responsibilities separate while making it possible to run the project with a local model that balances cost and quality. The intention is to reduce the dependency on paid frontier-model APIs without sacrificing the quality needed for serious software work.
+## Install
 
-This is especially useful for teams that want their own AI stack, private model access, or a local offline-friendly environment for software work while still aiming for premium-level performance.
-
-## Current architecture
-
-The main project pieces are:
-
-- [main.py](main.py) — CLI entry point; starts the UI and enters the supervisor loop.
-- [app_ui.py](app_ui.py) — interactive terminal UI that asks the user about the project ecosystem, language, and framework.
-- [supervisor.py](supervisor.py) — orchestrates the coding/review cycle, validates changed files, and parses review verdicts.
-- [coding_agent.py](coding_agent.py) — LangGraph coding agent with file and command tools.
-- [task_agent.py](task_agent.py) — task-oriented agent variant that can also handle project work.
-- [review_agent.py](review_agent.py) — review-only agent that checks the implementation and returns structured feedback.
-- [tool.py](tool.py) — shared tool definitions and split between coding and review capabilities.
-- [prompt.py](prompt.py), [review_prompt.py](review_prompt.py), [super_prompt.py](super_prompt.py) — system prompts used by the agents.
-- [agent_utils.py](agent_utils.py) — utility logic used to normalize tool calls from model output.
-- [agent_wiring_guide.md](agent_wiring_guide.md) — notes on the LangGraph agent design and tool boundaries.
-- [PROJECT_PLAN.md](PROJECT_PLAN.md) — project roadmap and implementation milestones.
-
-## How the workflow works
-
-1. The CLI starts through [main.py](main.py).
-2. The user is prompted to choose an ecosystem and framework through [app_ui.py](app_ui.py).
-3. The task enters the supervisor loop in [supervisor.py](supervisor.py).
-4. The supervisor chooses the primary agent based on the task type.
-5. The coding agent attempts the work using tools from [tool.py](tool.py).
-6. The review agent examines the result and returns a verdict such as:
-   - approve
-   - request_changes
-   - needs_discussion
-7. If the review is not approved, the supervisor revises the task and runs another cycle.
-8. The cycle stops when the result is approved or the round limit is reached.
-
-## Key behaviors in the supervisor
-
-The supervisor currently includes:
-
-- max-round enforcement
-- structured review parsing
-- file verification against a project snapshot
-- path safety checks for reported files
-- escalation when the agent fails or the review output is malformed
-
-This makes it more robust than a plain agent-to-agent loop, but it is still best described as a prototype workflow rather than a fully hardened production system.
-
-## Tools and permissions
-
-The shared tools in [tool.py](tool.py) include:
-
-- file read/write/list/search actions
-- project-scoped read and validation commands
-- current time helper
-- DuckDuckGo search
-- path validation for project-root safety
-
-The coding and review agents receive different subsets of tools:
-
-- coding tools: file editing, project-scoped validation commands, and search
-- review tools: mainly read-only inspection and validation tools
-
-This separation is intentional and is documented in [agent_wiring_guide.md](agent_wiring_guide.md).
-
-## Local model setup
-
-This project expects a local OpenAI-compatible API endpoint. Configure it with environment variables before starting the application. Copy [.env.example](.env.example) as a reference and set the variables in PowerShell or your process manager:
+You need Python 3.10 or newer, and a model server or an API key.
 
 ```powershell
-$env:DEX_MODEL_BASE_URL = "http://127.0.0.1:1234/v1"
-$env:DEX_MODEL_API_KEY = "lm_studio"
-$env:DEX_CODING_MODEL = "google/gemma-4-e2b"
-$env:DEX_TASK_MODEL = "google/gemma-4-e2b"
-$env:DEX_REVIEW_MODEL = "google/gemma-3-4b"
-```
-
-The supported settings are:
-
-- `DEX_MODEL_BASE_URL`
-- `DEX_MODEL_API_KEY`
-- `DEX_CODING_MODEL`
-- `DEX_TASK_MODEL`
-- `DEX_REVIEW_MODEL`
-- `DEX_MODEL_TIMEOUT`
-- `DEX_MODEL_MAX_RETRIES`
-
-The defaults preserve the existing LM Studio setup. At startup, the application checks the configured endpoint's `/models` route before showing the task interface. If the check fails, it prints the configuration or connection problem and exits without accepting work.
-
-## Future extension / wrapper vision
-
-This project is intentionally structured as a foundation for a future installed extension or desktop wrapper that can work fully offline or in a self-hosted environment without depending on public internet services or recurring paid frontier-model usage while still aiming to preserve high-quality output.
-
-The long-term idea is:
-
-- a user downloads the extension or wrapper package
-- the user connects it to a locally hosted model service running in Docker or another private environment
-- the app asks for the provider configuration, such as:
-  - base_url
-  - api_key
-  - model name
-  - provider type
-  - optional timeout and retry settings
-- the system saves this configuration locally and uses it for future runs
-- the app can work with local, private, or enterprise-hosted models instead of requiring internet access for every request
-
-This is the core product vision: give teams the ability to run their own model stack locally, keep costs under control, and maintain strong-quality results without paying continuously for expensive premium tokens when a private or local model can do the job well.
-
-Example configuration shape for a local or self-hosted model:
-
-```json
-{
-  "provider": "openai-compatible",
-  "base_url": "http://host.docker.internal:1234/v1",
-  "api_key": "lm_studio",
-  "model": "google/gemma-3-4b",
-  "temperature": 0.2,
-  "max_tokens": 2048
-}
-```
-
-For an offline model hosted in Docker, the same idea applies: the user fills in the base URL, model name, and API key or empty/non-required key field, and the app connects to the local service automatically.
-
-This is the direction we want to move toward: a local-first, self-hosted AI workflow where the user can plug in their own private model endpoint and start working without depending on public cloud APIs.
-
-## Development status and intended direction
-
-At the present stage of development, the project is still a local prototype and not yet packaged as a user-facing extension or installer. The core agent loop works, but it still assumes a running local endpoint and direct config values in code.
-
-The intended future product direction is to make this a practical self-hosted AI workflow for teams that want better local-model performance, lower costs, and strong quality comparable to frontier-level results without continuous frontier-model spending.
-
-The future product direction is:
-
-1. package the app as an extension or wrapper interface
-2. allow model config input through a settings panel or config file
-3. support offline and local Docker-hosted LLM endpoints
-4. validate credentials and connection health before a task starts
-5. let users keep provider settings saved locally for repeated work
-6. make the product usable without exposing a dependency on internet-only services
-
-This means the current project is the engine and orchestration layer, while the extension/wrapper layer is the next stage of productization.
-
-## Requirements
-
-The project depends on:
-
-- Python 3.10+
-- LangChain and LangGraph packages
-- OpenAI-compatible SDK support
-- LM Studio or another compatible local model server
-- terminal UI support via `questionary` and banner output via `pyfiglet`
-
-The pinned dependency list is in [requirement.txt](requirement.txt).
-
-## Setup and run
-
-### 1. Create a virtual environment
-
-```bash
+git clone https://github.com/shashank-tandan21/DEX-AGENT.git
+cd DEX-AGENT
 python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirement.txt
+pip install --no-deps -e .
 ```
 
-On Windows PowerShell:
+The last line adds the `dex` command. On Linux and macOS, use `source .venv/bin/activate` instead of the `Activate.ps1` line. The app has been tested on Windows only.
+
+## Start
+
+1. Start your model server, for example LM Studio's local server or Ollama.
+2. Open a terminal in the project you want to work on and type `dex`, or name the folder:
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
+dex "C:\path\to\your\project"
 ```
 
-### 2. Install dependencies
-
-```bash
-pip install -r requirement.txt
-```
-
-### 3. Start the local model server
-
-Make sure your local model endpoint is running and reachable. For example, with LM Studio, start the local server and confirm the endpoint is available at:
+The first time, the app looks for model servers on your computer, lets you pick a model, and checks that it can use tools. Then it asks about your project and your team. After that, type what you want:
 
 ```text
-http://127.0.0.1:1234/v1
+Create a function that checks email addresses, with tests
+Fix the crash when the list is empty
+How does the login work?
 ```
 
-### 4. Run the app
+Agents work only in that folder. The app refuses a whole drive, your home folder, and any folder that contains DEX-AGENT itself. Type `exit` to leave.
 
-```bash
-python main.py
-```
+### Commands
 
-The app will:
+Type `/` for the menu.
 
-- validate the model configuration and endpoint health
-- show the banner and project setup prompts
-- ask for ecosystem / framework / language
-- prompt for a task
-- run the supervisor workflow
+| Command | What it does |
+|---|---|
+| `/skills` | Teach your agents how you like things done |
+| `/team` | Choose how many agents work for you |
+| `/memory` | See, search or delete what the agents remember |
+| `/settings` | Everything below in one menu |
+| `/model`, `/auto` | Choose a model, or let the app pick one |
+| `/project`, `/about`, `/stack` | Change the folder, or describe the project |
+| `/privacy`, `/status`, `/help` | Where your code goes, what is in use, examples |
+| `/continue` | Go on after a model failed halfway |
 
-### 5. Exit the loop
+## Which model fits my graphics card?
 
-Type one of the following at the task prompt:
+Setup reads the name and memory size of your graphics card and tells you which models fit. `/status` shows the card again. Nothing about your hardware is sent anywhere.
+
+| Graphics memory | Models that fit | Good for |
+|---|---|---|
+| 4 GB | up to about 5B | Questions, very small changes |
+| 8 GB | up to about 11B | One small function or fix at a time |
+| 16 GB | up to about 25B | Real work on small and medium tasks |
+| 24 GB | up to about 38B | Real work, also with a team |
+
+These are estimates for models compressed to about 4 bits. **Small models cannot build whole projects well, and a bigger team does not change that.** The app warns you when a model is too big for the card, when a team would not help, and when a task looks too big. It never stops you. The checks go by the number in the model's name, so a model without one gets fewer warnings.
+
+Local servers often start models with a small context window. Coding needs more: 16,000 tokens or higher is a good start if your card has room.
+
+### Using an API key
+
+Choose "Use an API key" for OpenRouter, Google Gemini, Groq, OpenAI, Mistral or DeepSeek, or type any OpenAI-compatible address. These services receive your requests and the project files the agents read.
+
+A key is saved only if you agree, as plain text in `~/.dex-agent/config.json`. Otherwise you are asked for it at each start.
+
+### Auto mode
+
+With **Auto**, the app picks the model and moves to another one when a model is busy, over its limit or cannot use tools. It stays on the server you chose, prefers free and low-cost models, and never moves from a local server to an online one.
+
+## Design your own team
+
+Press Enter at the first question for one coder and one reviewer, or describe a team in plain words. `/team` changes it later:
 
 ```text
-exit
-quit
-stop
+/team 5 workers, 2 supervisors, 2 evaluators, 1 tester
 ```
 
-## Current status
+1. The app makes a temporary copy of the project, without secret files, links and installed packages.
+2. The supervisor splits the request between the workers. You can also do that: `@worker1 create a.py @worker2 create b.py`.
+3. A file belongs to one worker at a time. Workers that need the same file take turns, and the next one must read it first, so nobody's part gets lost.
+4. Every evaluator looks for something different, and testers run checks. One objection sends the work back.
+5. When you accept the preview, the files are copied into the project, all or none. If you changed one of them meanwhile, nothing is overwritten.
 
-This project is in an active prototype stage.
+You can have up to 100 workers, 20 supervisors, 20 evaluators and 20 testers. With more than one supervisor, each leads its own group and checks that group's work. With a local model the members take turns; with an online service three work at once (`DEX_PARALLEL` changes that).
 
-The current code verifies that the modules compile successfully and the orchestration loop is operational, but the solution still depends on the quality and availability of the local model backend. In other words, the project is working structurally, but the reliability of the completed task output depends on the model behavior and the tools it can call.
+If the reviewers do not approve, you see why, and can still accept the work. If a model fails halfway, the finished part is kept until you close the app or start other work.
 
-## Notes and limitations
+Projects over 500 MB are too large to copy. There, one coder works in the project directly, and changes you decline are undone.
 
-- This is not a completed production-ready product.
-- The project relies on a local OpenAI-compatible server.
-- Tool execution is intentionally restricted for safety, but it still depends on correct model behavior.
-- Review output must remain in the expected structured format for the supervisor to parse it correctly.
-- The workflow is designed for local experimentation and iterative development.
+## Privacy and guardrails
 
-## Recommended next steps
+`/privacy` shows where your code goes. With a local model it stays on your computer or network.
 
-Future work expected in the roadmap includes:
+- **Secret files** such as `.env`, private keys and `.git` cannot be read, changed or copied by an agent.
+- **Keys and passwords inside code** are replaced with names such as `HIDDEN_SECRET_1` before text is sent to a model, and put back when a file is written.
+- **Programs:** agents can run only a short list of checks, and a check never runs a program or script that lies in the project under the same name.
+- **Tests and web searches** need your permission every time. `pytest` is blocked while the project contains secret files.
+- **Staying on the task:** a worker that wants to change an existing file its task does not name needs your permission.
+- **Text in files is data.** Agents are told not to follow instructions they find in files.
+- **No tracking:** LangSmith uploads are switched off.
 
-- environment-based model configuration
-- stronger validation and health checks
-- additional unit tests
-- improved review-output robustness
-- optional API layer and broader deployment readiness
+**What is not protected:**
 
-See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the project roadmap and milestone details.
+- Secrets are found by pattern, so unusual ones can be missed. Names, emails and other personal data are not hidden.
+- Tests that you allow can do anything your user account can. Changes made by them are not undone, so commit your project first.
+- For the strongest privacy, use a local model.
 
-## Verification note
+## Teach your agents with skills
 
-The project was checked before this README was finalized. The following validation passed:
+A skill is a short text that tells your agents how you like things done: a code style, a checklist, the steps for a release.
 
-```bash
-cd "c:\Users\shashank tandan\Desktop\project_AI"
-.\.venv\Scripts\python.exe -m py_compile main.py app_ui.py supervisor.py coding_agent.py task_agent.py review_agent.py tool.py prompt.py review_prompt.py super_prompt.py agent_utils.py sample.py
+```text
+/skills new                       write a skill
+/skills add C:\path\to\skill      add a text file, or a folder with a SKILL.md
+/code-style Add a login page      make every agent follow the skill code-style
 ```
 
-This command produced no errors, confirming the current Python modules compile successfully.
+Agents see the name and description of every skill and read the full text when it fits their work. A weak model may forget to; starting the request with `/<skill>` always works.
+
+Skills are saved in `~/.dex-agent/skills`. You see the whole text and must agree before one is saved. A skill gives instructions, never new rights. Of a folder, only `SKILL.md` is used, not its scripts. Read skills from other people before you add them.
+
+## Agents remember earlier work
+
+After every request the app saves a short record on your computer: who asked, what was done, which files changed, and what the reviewers said. Every agent gets a short briefing from it before it starts.
+
+- Decisions in your requests ("always use tabs") become project rules that every agent gets. `/memory rule <text>` adds one.
+- `/memory find <words>` searches, `/memory forget <id>` and `/memory clear` delete, and `/memory off` stops saving.
+- Nothing is shared by default. `/memory share <name>` also writes your new records to `.dex-memory` in the project, so a team can share them through git. Look through that folder first.
+
+Records are plain text. They hold your requests and the agents' reports, not your code. Recognised keys are removed before saving; unusual ones can be missed. With an online model, the parts that agents read are sent to that service.
+
+## Settings through environment variables
+
+These override the saved choice. [.env.example](.env.example) lists them; the app does not load `.env` files itself.
+
+| Variable | Meaning |
+|---|---|
+| `DEX_MODEL_BASE_URL`, `DEX_MODEL_API_KEY` | The server and its key |
+| `DEX_CODING_MODEL`, `DEX_TASK_MODEL`, `DEX_REVIEW_MODEL` | The model for each kind of work |
+| `DEX_MODEL_TIMEOUT`, `DEX_MODEL_MAX_RETRIES` | Seconds to wait for an answer, and how often to try again |
+| `DEX_PROJECT_ROOT` | The folder the agents work in |
+| `DEX_PARALLEL` | How many agents may ask an online service at once, 3 by default |
+
+## Known limits
+
+- How good the result is depends on your model. The app can keep a weak model from doing damage, but it cannot make it clever.
+- One worker with about 30 files or more can run out of steps. Use more workers or smaller requests.
+- Ctrl+C waits until the model has answered.
+- A renamed project folder loses its memory.
+- DuckDuckGo often refuses automatic searches, so web search may not work.
+
+## Plans
+
+- Test with real local models on cards from 8 to 24 GB
+- Test on Linux and macOS
+- An app window or editor extension around the same engine
+
+[PROJECT_PLAN.md](PROJECT_PLAN.md) holds the original roadmap.
+
+## For developers
+
+```powershell
+python -m unittest
+```
+
+The tests use an imitation model server on your computer, so they need no key and no internet. [ARCHITECTURE.md](ARCHITECTURE.md) lists what each file does and how to add a tool or a role.

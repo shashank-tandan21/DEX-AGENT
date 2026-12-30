@@ -51,6 +51,17 @@ class HealthCheckTests(unittest.TestCase):
         self.assertIn("HTTP 503", report.message)
         self.assertNotIn("secret-key", report.message)
 
+    def test_wrong_keys_are_recognised(self):
+        for code, body, expected in (
+            (401, b"", True),
+            (400, b"Please pass a valid API key", True),
+            (400, b"bad request", False),
+            (500, b"API key", False),
+        ):
+            error = HTTPError("http://localhost:1234/v1/models", code, "Error", {}, BytesIO(body))
+            with self.subTest(code=code, body=body), patch("health.urlopen", side_effect=error):
+                self.assertEqual(check_model_endpoint(SETTINGS).needs_key, expected)
+
     def test_endpoint_connection_error_is_reported(self):
         with patch("health.urlopen", side_effect=URLError("connection refused")):
             report = check_model_endpoint(SETTINGS)

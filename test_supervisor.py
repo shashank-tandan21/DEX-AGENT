@@ -3,8 +3,8 @@ from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from tool import PROJECT_ROOT
 from supervisor import (
-    PROJECT_ROOT,
     _parse_review_response,
     _select_primary_agent,
     _verify_coding_result,

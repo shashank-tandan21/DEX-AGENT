@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dex-agent"
+version = "0.1.0"
+description = "A terminal coding agent for models that run on your own computer"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "ddgs~=9.14",
+    "langchain-core~=1.4",
+    "langchain-openai~=1.3",
+    "langgraph~=1.2",
+    "questionary~=2.1",
+]
+
+[project.scripts]
+dex = "main:run"
+
+[tool.setuptools]
+py-modules = [
+    "agent",
+    "agent_utils",
+    "app_ui",
+    "coding_agent",
+    "config",
+    "dashboard",
+    "files",
+    "hardware",
+    "health",
+    "llm",
+    "main",
+    "memory",
+    "model_setup",
+    "preview",
+    "privacy",
+    "prompt",
+    "review_agent",
+    "review_prompt",
+    "skills",
+    "supervisor",
+    "task_agent",
+    "team",
+    "tool",
+    "undo",
+]
