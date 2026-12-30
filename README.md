@@ -4,6 +4,10 @@
 
 DEX-AGENT is a coding agent for the terminal. It is made for people who run open-source models on their own graphics card and do not want to pay for an API. If you have an API key, you can use that too.
 
+![DEX-AGENT in the terminal: a team of agents works on a request while the live panel shows progress and votes](docs/live-panel.png)
+
+*The live panel during a demonstration. An imitation model answers here, so no tokens are counted.*
+
 > **Status: prototype.** The app's own steps are covered by automatic tests. It has been tried with an online model, but not yet with a local one. Use it on projects that are saved in git.
 
 **New here?** [ARCHITECTURE.md](ARCHITECTURE.md) explains in simple words how a request travels through the agents, where every API call goes, and what is saved.
